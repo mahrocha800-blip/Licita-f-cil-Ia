@@ -1,0 +1,115 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#102b46">
+  <title>Licita Fácil IA</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f2f5f9;
+      color: #203047;
+    }
+    header {
+      background: #102b46;
+      color: white;
+      padding: 24px 16px;
+      text-align: center;
+    }
+    header h1 { margin: 0 0 8px; }
+    header p { margin: 0; }
+    main {
+      max-width: 760px;
+      margin: 30px auto;
+      padding: 0 16px;
+    }
+    .painel {
+      background: white;
+      padding: 24px;
+      border-radius: 14px;
+      box-shadow: 0 4px 18px #00000012;
+    }
+    h2 { color: #102b46; }
+    label {
+      display: block;
+      margin: 18px 0 8px;
+      font-weight: bold;
+    }
+    textarea {
+      width: 100%;
+      min-height: 120px;
+      padding: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: inherit;
+      resize: vertical;
+    }
+    button {
+      margin-top: 14px;
+      padding: 13px 20px;
+      border: 0;
+      border-radius: 8px;
+      background: #087e69;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #066653; }
+    .aviso {
+      margin-top: 18px;
+      padding: 14px;
+      background: #eef5fb;
+      border-radius: 8px;
+      line-height: 1.5;
+    }
+    footer {
+      text-align: center;
+      padding: 20px;
+      color: #64748b;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📋 Licita Fácil IA</h1>
+    <p>Seu assistente para participar de licitações públicas</p>
+  </header>
+
+  <main>
+    <section class="painel">
+      <h2>Como podemos ajudar?</h2>
+      <p>Digite sua dúvida sobre licitações, editais ou documentos.</p>
+
+      <form id="formulario">
+        <label for="pergunta">Sua pergunta:</label>
+        <textarea id="pergunta" placeholder="Ex.: Quais documentos preciso para participar de um pregão eletrônico?" required></textarea>
+        <button type="submit">Enviar pergunta</button>
+      </form>
+
+      <div class="aviso" id="resposta">
+        <strong>Assistente em preparação.</strong><br>
+        Esta é a primeira versão visual da plataforma. A inteligência artificial será conectada em uma próxima etapa.
+      </div>
+    </section>
+  </main>
+
+  <footer>Licita Fácil IA · Tecnologia para pequenos fornecedores</footer>
+
+  <script>
+    document.getElementById("formulario").addEventListener("submit", function(event) {
+      event.preventDefault();
+      const pergunta = document.getElementById("pergunta").value.trim();
+      if (!pergunta) return;
+      document.getElementById("resposta").innerHTML =
+        "<strong>Pergunta recebida!</strong><br>" +
+        "Sua dúvida foi registrada nesta demonstração. A conexão com a IA será implementada na próxima etapa.";
+    });
+  </script>
+</body>
+</html>
