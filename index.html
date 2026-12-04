@@ -102,14 +102,46 @@
   <footer>Licita Fácil IA · Tecnologia para pequenos fornecedores</footer>
 
   <script>
-    document.getElementById("formulario").addEventListener("submit", function(event) {
-      event.preventDefault();
-      const pergunta = document.getElementById("pergunta").value.trim();
-      if (!pergunta) return;
-      document.getElementById("resposta").innerHTML =
-        "<strong>Pergunta recebida!</strong><br>" +
-        "Sua dúvida foi registrada nesta demonstração. A conexão com a IA será implementada na próxima etapa.";
-    });
-  </script>
+  const formulario = document.getElementById("formulario");
+  const campoPergunta = document.getElementById("pergunta");
+  const areaResposta = document.getElementById("resposta");
+  const botao = formulario.querySelector("button");
+
+  formulario.addEventListener("submit", async function(event) {
+    event.preventDefault();
+
+    const pergunta = campoPergunta.value.trim();
+    if (!pergunta) return;
+
+    botao.disabled = true;
+    botao.textContent = "Consultando...";
+    areaResposta.textContent = "Preparando sua resposta...";
+
+    try {
+      const resposta = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ pergunta })
+      });
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(dados.error || "Falha na consulta.");
+      }
+
+      areaResposta.textContent = dados.resposta;
+
+    } catch (erro) {
+      areaResposta.textContent =
+        "Erro ao consultar a IA: " + erro.message;
+    } finally {
+      botao.disabled = false;
+      botao.textContent = "Enviar pergunta";
+    }
+  });
+</script>
 </body>
 </html>
