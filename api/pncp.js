@@ -95,13 +95,11 @@ export default async function handler(req, res) {
 
   try {
     // A busca por palavra/município é feita aqui, porque o PNCP nem sempre
-    // filtra por palavra-chave. Quando há filtro, varremos 3 páginas em
-    // paralelo para aumentar a chance de encontrar resultados.
-    const precisaFiltrar = Boolean(palavra || municipio);
-    const paginas = precisaFiltrar ? [pagina, pagina + 1, pagina + 2] : [pagina];
-    const resultados = await Promise.all(paginas.map(buscarPagina));
-    const dados = resultados[0];
-    let lista = resultados.flatMap((d) => d.data || []);
+    // filtra por palavra-chave. A busca paralela em várias páginas foi
+    // testada e o PNCP bloqueou (502), então filtramos a primeira página
+    // de 50 resultados — o site avisa isso ao usuário.
+    const dados = await buscarPagina(pagina);
+    let lista = dados.data || [];
 
     // O endpoint do PNCP nem sempre filtra por palavra-chave: filtramos aqui.
     if (palavra) {
