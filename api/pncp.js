@@ -1,4 +1,26 @@
 
+// GET /api/pncp — busca de oportunidades no PNCP.
+//
+// Proteção no servidor (correção pós-auditoria final, 2026-12-05):
+// - Freio de rajada: 30 buscas/hora por IP.
+// - Limite de itens por plano aplicado NO SERVIDOR: visitante ou
+//   Gratuito recebem 10 itens por busca; Pro/Premium (com token
+//   de sessão válido) recebem até 50.
+// - Retry com backoff em cada página do PNCP (403/429/502/503/504
+//   ou falha de rede, até 3 tentativas por página) — o PNCP é
+//   instável e lento, e antes uma única falha derrubava a busca.
+// - Cache em memória de 10 min por UF + modalidade.
+// - Mensagem clara quando o PNCP está fora após os retries.
+import {
+  ipDoCliente,
+  planoDaRequisicao,
+  verificarLimite,
+  responderLimite,
+  fetchComRetry,
+} from "./_lib.js";
+
+export const maxDuration = 60;
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     return res.status(405).json({
@@ -6,6 +28,18 @@ export default async function handler(req, res) {
     });
   }
 
+  const ip = ipDoCliente(req);
+  const rajada = verificarLimite("pncp:rajada:" + ip, 30, 3600 * 1000);
+  if (!rajada.permitido) {
+    return responderLimite(
+      res,
+      "Você fez muitas buscas em pouco tempo. Aguarde alguns minutos e tente novamente.",
+      rajada.aguardarMs
+    );
+  }
+
+  // Itens por busca, por plano — aplicado no servidor.
+  const limiteItens = planoDaRequisicao(req) === "gratuito" ? 10 : 50;
   const uf = (req.query.uf || "BA").toString().toUpperCase().slice(0, 2);
   const palavra = (req.query.palavra || "").toString().trim().slice(0, 100);
   const municipio = (req.query.municipio || "").toString().trim().slice(0, 100);
@@ -41,9 +75,9 @@ export default async function handler(req, res) {
     "User-Agent": "LicitaFacilIA/1.0 (contato via site)",
   };
 
-  // Cache simples em memória (5 min) por UF + modalidade: evita refazer a
+  // Cache simples em memória (10 min) por UF + modalidade: evita refazer a
   // varredura lenta do PNCP a cada busca com palavra/município.
-  const CACHE_TTL_MS = 5 * 60 * 1000;
+  const CACHE_TTL_MS = 10 * 60 * 1000;
   if (!globalThis.__pncpCache) globalThis.__pncpCache = new Map();
   const cacheKey = `${uf}|${codigoModalidade || ""}|${fmt(hoje)}`;
   const cacheHit = globalThis.__pncpCache.get(cacheKey);
@@ -57,18 +91,18 @@ export default async function handler(req, res) {
     });
     if (uf) params.set("uf", uf);
     if (codigoModalidade) params.set("codigoModalidadeContratacao", String(codigoModalidade));
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 15000);
-    try {
-      const r = await fetch(`${urlBase}?${params.toString()}`, {
-        headers: headersPncp,
-        signal: ctrl.signal,
-      });
-      if (!r.ok) throw new Error("PNCP " + r.status);
-      return r.json();
-    } finally {
-      clearTimeout(t);
-    }
+    // Retry com backoff: o PNCP é instável (502/503/403 intermitentes
+    // e timeouts). Até 3 tentativas por página, 15 s cada.
+    const r = await fetchComRetry(`${urlBase}?${params.toString()}`, {
+      headers: headersPncp,
+    }, {
+      tentativas: 3,
+      atrasoInicialMs: 1000,
+      timeoutMs: 15000,
+      statusRepetiveis: [403, 429, 502, 503, 504],
+    });
+    if (!r.ok) throw new Error("PNCP " + r.status);
+    return r.json();
   };
 
   const normalizar = (s) =>
@@ -275,7 +309,7 @@ export default async function handler(req, res) {
     }
 
     const agora = Date.now();
-    const itens = listaFiltrada.slice(0, 10).map((c) => {
+    const itens = listaFiltrada.slice(0, limiteItens).map((c) => {
       const comp = compatibilidade(c);
       const encerramento = c.dataEncerramentoProposta
         ? new Date(c.dataEncerramentoProposta)
@@ -311,6 +345,7 @@ export default async function handler(req, res) {
       pagina,
       totalPaginas: totalPaginasBase,
       paginasVarridas,
+      limiteItens,
       avisoBusca,
       fonte: "PNCP - Portal Nacional de Contratações Públicas",
       itens,
@@ -318,8 +353,9 @@ export default async function handler(req, res) {
   } catch (erro) {
     return res.status(502).json({
       error:
-        "Não foi possível consultar o PNCP agora. Tente novamente em alguns minutos ou use o link do portal oficial abaixo.",
+        "Não foi possível consultar o PNCP agora — o portal parece instável no momento. Tente novamente em alguns minutos ou use o link do portal oficial abaixo.",
       fonte: "https://pncp.gov.br/app/editais",
     });
   }
 }
+

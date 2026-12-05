@@ -198,7 +198,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     <section class="painel" id="conta">
       <h2>👤 Minha conta</h2>
       <p>Cadastre-se ou entre para acompanhar seu plano. Todo cadastro novo começa no plano <strong>Gratuito</strong>.</p>
-      <p style="font-size:13px;color:#64748b">⚠️ Nesta versão, a conta fica salva <strong>neste navegador</strong> (cadastro e login locais). A autenticação real no servidor ainda não existe — ela será implementada antes de ativar os pagamentos. Se trocar de aparelho ou limpar os dados do navegador, a conta local se perde.</p>
+      <p style="font-size:13px;color:#64748b">⚠️ Nesta versão, a conta fica salva <strong>neste navegador</strong> (cadastro e login locais). O servidor emite um token de sessão e aplica os limites de plano e por visitante nas APIs, mas a autenticação real no servidor (com senha verificada e plano pago) ainda não existe — ela será implementada antes de ativar os pagamentos (Supabase). Se trocar de aparelho ou limpar os dados do navegador, a conta local se perde.</p>
       <div id="area-logada" style="display:none"></div>
       <div id="area-auth">
         <div class="abas-conta">
@@ -290,11 +290,38 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   // CONTA E PLANOS — AUTENTICAÇÃO LOCAL (navegador) nesta etapa.
   // Não há backend de autenticação nem cobrança real aqui.
   // A conta (nome, e-mail e hash da senha) e o plano ficam
-  // salvos no localStorage deste navegador. Antes de ativar
+  // salvos no localStorage deste navegador. O servidor emite um
+  // token de sessão assinado (/api/sessao) e aplica os limites
+  // de plano e por visitante nas APIs — mas o plano dentro do
+  // token ainda é declarado pelo navegador. Antes de ativar
   // pagamentos, a autenticação deve migrar para o servidor
-  // (ex.: Supabase, já citado no README), com travas aplicadas
-  // também nas APIs. Auditoria final deve verificar isso.
+  // (ex.: Supabase, já citado no README), com o plano pago
+  // verificado no banco. Auditoria final deve verificar isso.
   // ============================================================
+  // ---- Token de sessão do servidor (api/_lib.js, api/sessao.js) ----
+  function lerTokenSessao() { return localStorage.getItem("licita_token_sessao") || ""; }
+  async function renovarTokenSessao() {
+    var u = usuarioAtual();
+    if (!u) return;
+    try {
+      var r = await fetch("/api/sessao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: u.email, plano: planoAtual() })
+      });
+      if (!r.ok) return;
+      var d = await r.json();
+      if (d.token) localStorage.setItem("licita_token_sessao", d.token);
+    } catch (e) {
+      // Sem token, o servidor aplica os limites de visitante.
+    }
+  }
+  function cabecalhosAPI() {
+    var h = { "Content-Type": "application/json" };
+    var t = lerTokenSessao();
+    if (t) h["Authorization"] = "Bearer " + t;
+    return h;
+  }
   var PLANOS = {
     gratuito: { nome: "Gratuito", preco: "R$ 0", chatLimite: 5, buscaLimite: 10, analise: false, alertas: false, acompanhar: false },
     pro: { nome: "Pro", preco: "R$ 19,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true },
@@ -355,8 +382,10 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
         " <button type='button' class='secundario' id='btn-sair'>Sair</button>";
       document.getElementById("btn-sair").addEventListener("click", function() {
         localStorage.removeItem("licita_sessao");
+        localStorage.removeItem("licita_token_sessao");
         renderConta(); renderAcompanhadas(); atualizarContadorChat();
       });
+      renovarTokenSessao();
       document.getElementById("area-logada").style.display = "block";
       document.getElementById("area-logada").innerHTML =
         "<p>Você está logado como <strong>" + escapar(u.email) + "</strong> no plano <strong>" + PLANOS[plano].nome + " (" + PLANOS[plano].preco + ")</strong>.</p>" +
@@ -423,6 +452,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     localStorage.setItem("licita_sessao", email);
     msgConta.textContent = "";
     renderConta(); renderAcompanhadas();
+    renovarTokenSessao();
     alert("Conta criada! Você começou no plano Gratuito.");
   });
   document.getElementById("form-login").addEventListener("submit", async function(e) {
@@ -437,6 +467,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     localStorage.setItem("licita_sessao", email);
     msgConta.textContent = "";
     renderConta(); renderAcompanhadas();
+    renovarTokenSessao();
   });
 
   // ---- Contador de perguntas do chat (plano Gratuito: 5 por dia) ----
@@ -483,10 +514,14 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     try {
       const resposta = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: cabecalhosAPI(),
         body: JSON.stringify({ pergunta })
       });
       const dados = await resposta.json();
+      if (resposta.status === 429) {
+        areaResposta.textContent = dados.error || "Você atingiu o limite de perguntas. Tente novamente mais tarde.";
+        return;
+      }
       if (!resposta.ok) throw new Error(dados.error || "Falha na consulta.");
       usoChat.perguntas += 1;
       gravarJSON("licita_chat_uso", usoChat);
@@ -556,8 +591,12 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       if (palavra) params.set("palavra", palavra);
       if (modalidade) params.set("modalidade", modalidade);
       if (municipio) params.set("municipio", municipio);
-      const resposta = await fetch("/api/pncp?" + params.toString());
+      const resposta = await fetch("/api/pncp?" + params.toString(), { headers: cabecalhosAPI() });
       const dados = await resposta.json();
+      if (resposta.status === 429) {
+        areaResultados.innerHTML = "<p>" + escapar(dados.error || "Você fez muitas buscas em pouco tempo. Aguarde alguns minutos e tente novamente.") + "</p>";
+        return;
+      }
       if (!resposta.ok) throw new Error(dados.error || "Falha na busca.");
       // Limite do plano: Gratuito vê 10 oportunidades por busca; Pro/Premium veem a busca completa.
       var limiteBusca = PLANOS[planoAtual()].buscaLimite;
@@ -667,10 +706,18 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     try {
       const resposta = await fetch("/api/analise", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: cabecalhosAPI(),
         body: JSON.stringify({ texto })
       });
       const dados = await resposta.json();
+      if (resposta.status === 403) {
+        areaAnalise.innerHTML = travaHTML("análise inteligente de editais com IA", "pro");
+        return;
+      }
+      if (resposta.status === 429) {
+        areaAnalise.textContent = dados.error || "Você atingiu o limite de análises. Tente novamente mais tarde.";
+        return;
+      }
       if (!resposta.ok) throw new Error(dados.error || "Falha na análise.");
       areaAnalise.textContent = dados.analise + "\n\n—\n" + dados.aviso;
     } catch (erro) {
