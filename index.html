@@ -37,6 +37,7 @@
     .oportunidade a { color: #087e69; font-weight: bold; }
     .selo-mei { display: inline-block; background: #087e69; color: #fff; font-size: 13px; font-weight: bold; border-radius: 20px; padding: 3px 10px; margin: 6px 0; }
     .selo-mei.nao { background: #64748b; }
+    .selo-mei.incerto { background: #b45309; }
     .prazo-urgente { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 12px; margin-top: 10px; }
     .prazo-normal { background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; padding: 12px; margin-top: 10px; }
     .check-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid #eef2f7; }
@@ -322,19 +323,27 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       ultimasOportunidades = dados.itens || [];
       renderPrazos(ultimasOportunidades);
       if (!ultimasOportunidades.length) {
-        areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros. Tente outra palavra, outra modalidade ou outro estado, ou consulte o portal oficial do PNCP.</p>";
+        areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros." + (dados.avisoBusca ? " " + escapar(dados.avisoBusca) : "") + "</p><p>Tente outra palavra, outra modalidade ou outro estado, ou consulte o portal oficial do PNCP.</p>";
         return;
       }
       const acompanhadas = lerAcompanhadas();
+      const comFiltro = palavra || municipio;
+      const totalExibir = comFiltro ? (dados.totalFiltrado != null ? dados.totalFiltrado : ultimasOportunidades.length) : dados.total;
+      const tituloTotal = comFiltro
+        ? "<strong>" + totalExibir + " oportunidade(s) encontrada(s) com esses filtros</strong>"
+        : "<strong>" + totalExibir + " oportunidade(s) aberta(s) no total</strong>";
+      const avisoHtml = dados.avisoBusca ? "<p style='font-size:13px;color:#64748b'>" + escapar(dados.avisoBusca) + "</p>" : "";
       areaResultados.innerHTML =
-        "<p><strong>" + dados.total + " oportunidade(s) aberta(s) no total</strong> — Fonte: " + escapar(dados.fonte) + "</p>" +
+        "<p>" + tituloTotal + " — Fonte: " + escapar(dados.fonte) + "</p>" + avisoHtml +
         ultimasOportunidades.map(function(item, i) {
           const valor = item.valorEstimado != null ? "Valor estimado: " + dinheiro(item.valorEstimado) : "Valor estimado: não informado";
           const prazo = "Propostas até: " + dataBR(item.encerramentoProposta) +
             (item.diasParaEncerrar != null ? " (" + item.diasParaEncerrar + " dia(s))" : "");
-          const selo = item.compativelMei
+          const selo = item.statusMei === "compativel"
             ? "<span class='selo-mei'>✓ Compatível com MEI</span>"
-            : "<span class='selo-mei nao'>Verificar compatibilidade com MEI</span>";
+            : item.statusMei === "incompativel"
+            ? "<span class='selo-mei nao'>Valor acima do limite do MEI</span>"
+            : "<span class='selo-mei incerto'>Compatibilidade não confirmada</span>";
           const ja = acompanhadas.some(function(a) { return a.numeroControle === item.numeroControle; });
           return "<div class='oportunidade'><strong>" + escapar(item.objeto || "Sem descrição") + "</strong><br>" +
             selo + "<br><small>" + escapar(item.motivoMei || "") + "</small><br>" +
@@ -479,3 +488,4 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   </script>
 </body>
 </html>
+

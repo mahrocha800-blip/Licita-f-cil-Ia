@@ -40,6 +40,14 @@ export default async function handler(req, res) {
     Accept: "application/json",
     "User-Agent": "LicitaFacilIA/1.0 (contato via site)",
   };
+
+  // Cache simples em memória (5 min) por UF + modalidade: evita refazer a
+  // varredura lenta do PNCP a cada busca com palavra/município.
+  const CACHE_TTL_MS = 5 * 60 * 1000;
+  if (!globalThis.__pncpCache) globalThis.__pncpCache = new Map();
+  const cacheKey = `${uf}|${codigoModalidade || ""}|${fmt(hoje)}`;
+  const cacheHit = globalThis.__pncpCache.get(cacheKey);
+
   const buscarPagina = async (p) => {
     const params = new URLSearchParams({
       dataInicial: fmt(hoje),
@@ -49,9 +57,18 @@ export default async function handler(req, res) {
     });
     if (uf) params.set("uf", uf);
     if (codigoModalidade) params.set("codigoModalidadeContratacao", String(codigoModalidade));
-    const r = await fetch(`${urlBase}?${params.toString()}`, { headers: headersPncp });
-    if (!r.ok) throw new Error("PNCP " + r.status);
-    return r.json();
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const r = await fetch(`${urlBase}?${params.toString()}`, {
+        headers: headersPncp,
+        signal: ctrl.signal,
+      });
+      if (!r.ok) throw new Error("PNCP " + r.status);
+      return r.json();
+    } finally {
+      clearTimeout(t);
+    }
   };
 
   const normalizar = (s) =>
@@ -60,61 +77,190 @@ export default async function handler(req, res) {
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "");
 
-  // Compatibilidade com MEI: valor estimado até R$ 81.000 (limite anual de
-  // faturamento do MEI) e modalidade acessível a pequenos fornecedores.
-  // É uma indicação, não uma garantia: cada edital tem suas próprias regras.
+  // ------------------------------------------------------------------
+  // Compatibilidade com MEI — regra transparente, sem inventar CNAE.
+  // "Compatível" só quando há evidência no objeto de atividade típica de
+  // MEI, valor até R$ 81.000 e modalidade acessível. Sem evidência
+  // suficiente, o resultado é "não confirmada", nunca uma garantia.
+  // A verificação completa (CNAE exato e exigências do edital) só é
+  // possível lendo o edital — use a Análise de edital do site.
+  // ------------------------------------------------------------------
+  const ATIVIDADES_MEI = [
+    { chave: "limpeza", rotulo: "serviços de limpeza" },
+    { chave: "merenda", rotulo: "alimentação / merenda" },
+    { chave: "alimentacao", rotulo: "alimentação" },
+    { chave: "lanche", rotulo: "alimentação / lanches" },
+    { chave: "refeicao", rotulo: "alimentação / refeições" },
+    { chave: "costura", rotulo: "costura / confecção" },
+    { chave: "uniforme", rotulo: "confecção de uniformes" },
+    { chave: "material de escritorio", rotulo: "material de escritório" },
+    { chave: "material de limpeza", rotulo: "material de limpeza" },
+    { chave: "papelaria", rotulo: "papelaria" },
+    { chave: "jardinagem", rotulo: "jardinagem" },
+    { chave: "manutencao predial", rotulo: "pequenos reparos / manutenção" },
+    { chave: "reparo", rotulo: "pequenos reparos" },
+    { chave: "pintura", rotulo: "pintura" },
+    { chave: "marcenaria", rotulo: "marcenaria" },
+    { chave: "transporte escolar", rotulo: "transporte escolar" },
+    { chave: "fotocopia", rotulo: "cópias / impressão" },
+    { chave: "impressao", rotulo: "impressão" },
+    { chave: "grafica", rotulo: "serviços gráficos" },
+    { chave: "hospedagem", rotulo: "hospedagem" },
+    { chave: "beleza", rotulo: "serviços de beleza" },
+    { chave: "artesanato", rotulo: "artesanato" },
+    { chave: "panificacao", rotulo: "panificação" },
+  ];
+  const SINAIS_EXIGENCIA = [
+    "engenharia",
+    "obra",
+    "construcao",
+    "crea",
+    "medicamento",
+    "equipamento hospitalar",
+    "servico de saude",
+    "transporte de valores",
+    "vigilancia armada",
+  ];
+  const AVISO_MEI =
+    " Isto é uma indicação, não uma garantia. Confira o edital original antes de participar.";
+
   function compatibilidade(c) {
     const valor = c.valorTotalEstimado;
     const mod = (c.modalidadeNome || "").toLowerCase();
+    const objeto = normalizar(c.objetoCompra);
     const modalidadeAcessivel =
       mod.includes("pregão eletrônico") ||
       mod.includes("dispensa") ||
       mod.includes("credenciamento");
-    if (valor != null && valor <= 81000 && modalidadeAcessivel) {
+
+    if (valor != null && valor > 81000) {
       return {
-        compativelMei: true,
+        statusMei: "incompativel",
+        compativelMei: false,
         motivoMei:
-          "Compatível com MEI: valor estimado de até R$ 81.000, dentro do limite anual de faturamento do MEI, e modalidade acessível a pequenos fornecedores. Confira o edital, pois cada licitação tem suas próprias regras.",
+          "Valor estimado acima de R$ 81.000, o limite anual de faturamento do MEI. Pode valer a pena para ME ou EPP — confira o edital." +
+          AVISO_MEI,
       };
     }
-    if (valor != null && valor <= 81000) {
+    if (valor == null) {
       return {
+        statusMei: "nao_confirmada",
+        compativelMei: false,
+        motivoMei:
+          "Compatibilidade não confirmada: o valor estimado não foi informado no PNCP, então não dá para saber se cabe no limite anual do MEI (R$ 81.000)." +
+          AVISO_MEI,
+      };
+    }
+    const atividade = ATIVIDADES_MEI.find((a) => objeto.includes(a.chave));
+    const exigencia = SINAIS_EXIGENCIA.find((s) => objeto.includes(s));
+    if (exigencia) {
+      return {
+        statusMei: "nao_confirmada",
+        compativelMei: false,
+        motivoMei:
+          `Compatibilidade não confirmada: o objeto menciona "${exigencia}", que pode exigir registro profissional ou estrutura que o MEI não tem. ` +
+          "Só o edital diz quais são as exigências de habilitação." +
+          AVISO_MEI,
+      };
+    }
+    if (atividade && modalidadeAcessivel) {
+      return {
+        statusMei: "compativel",
         compativelMei: true,
         motivoMei:
-          "Compatível com MEI: valor estimado de até R$ 81.000, dentro do limite anual de faturamento do MEI. Confira o edital, pois cada licitação tem suas próprias regras.",
+          `Compatível com MEI: o objeto é de ${atividade.rotulo}, atividade comum para MEI; o valor estimado (até R$ 81.000) cabe no limite anual do MEI; e a modalidade (${c.modalidadeNome}) é acessível a pequenos fornecedores.` +
+          AVISO_MEI,
+      };
+    }
+    if (atividade && !modalidadeAcessivel) {
+      return {
+        statusMei: "nao_confirmada",
+        compativelMei: false,
+        motivoMei:
+          `Compatibilidade não confirmada: o objeto é de ${atividade.rotulo}, mas a modalidade (${c.modalidadeNome}) costuma ter exigências maiores para pequenos fornecedores.` +
+          AVISO_MEI,
       };
     }
     return {
+      statusMei: "nao_confirmada",
       compativelMei: false,
       motivoMei:
-        valor != null
-          ? "Valor estimado acima de R$ 81.000, o limite anual de faturamento do MEI. Pode valer a pena para ME ou EPP — confira o edital."
-          : "Valor estimado não informado no PNCP. Verifique no edital se o valor cabe no seu faturamento.",
+        "Compatibilidade não confirmada: pelo objeto não foi possível identificar a atividade nem o CNAE, então não dá para afirmar que é para MEI. Use a Análise de edital com o texto do edital para confirmar." +
+        AVISO_MEI,
     };
   }
 
-  try {
-    // A busca por palavra/município é feita aqui, porque o PNCP nem sempre
-    // filtra por palavra-chave. A busca paralela em várias páginas foi
-    // testada e o PNCP bloqueou (502), então filtramos a primeira página
-    // de 50 resultados — o site avisa isso ao usuário.
-    const dados = await buscarPagina(pagina);
-    let lista = dados.data || [];
-
-    // O endpoint do PNCP nem sempre filtra por palavra-chave: filtramos aqui.
+  const filtrar = (lista) => {
+    let out = lista;
     if (palavra) {
-      const p = normalizar(palavra);
-      lista = lista.filter((c) => normalizar(c.objetoCompra).includes(p));
+      const termos = palavra.split(/\s+/).map(normalizar).filter(Boolean);
+      out = out.filter((c) => {
+        const obj = normalizar(c.objetoCompra);
+        return termos.every((t) => obj.includes(t));
+      });
     }
     if (municipio) {
       const m = normalizar(municipio);
-      lista = lista.filter((c) =>
+      out = out.filter((c) =>
         normalizar(c.unidadeOrgao?.municipioNome).includes(m)
       );
     }
+    return out;
+  };
+
+  try {
+    const temFiltroLocal = Boolean(palavra || municipio);
+    let totalNaBase = 0;
+    let totalPaginasBase = 1;
+    let listaFiltrada = [];
+    let paginasVarridas = 0;
+    let avisoBusca = null;
+
+    if (temFiltroLocal) {
+      // Varredura SEQUENCIAL (o PNCP bloqueou com 502 em paralelo):
+      // até 5 páginas de 50, parando quando já temos 10 resultados para
+      // exibir. O contador reflete o que foi encontrado na varredura.
+      const MAX_PAGINAS = 5;
+      const ALVO = 10;
+      let base = cacheHit && Date.now() - cacheHit.quando < CACHE_TTL_MS
+        ? cacheHit.registros
+        : null;
+      if (!base) {
+        base = [];
+        for (let p = 1; p <= MAX_PAGINAS; p++) {
+          const dados = await buscarPagina(p);
+          if (p === 1) {
+            totalNaBase = dados.totalRegistros || 0;
+            totalPaginasBase = dados.totalPaginas || 1;
+          }
+          base = base.concat(dados.data || []);
+          paginasVarridas = p;
+          if (filtrar(base).length >= ALVO) break;
+          if (p >= totalPaginasBase) break;
+        }
+        globalThis.__pncpCache.set(cacheKey, { quando: Date.now(), registros: base, totalNaBase, totalPaginasBase });
+      } else {
+        totalNaBase = cacheHit.totalNaBase || 0;
+        totalPaginasBase = cacheHit.totalPaginasBase || 1;
+        paginasVarridas = Math.min(MAX_PAGINAS, totalPaginasBase);
+      }
+      listaFiltrada = filtrar(base);
+      if (paginasVarridas < totalPaginasBase && listaFiltrada.length < ALVO) {
+        avisoBusca = `Busca feita nas ${paginasVarridas} primeiras páginas do PNCP (de ${totalPaginasBase}). Pode haver mais oportunidades além das varridas — refine a palavra ou consulte o portal oficial.`;
+      } else if (listaFiltrada.length === 0) {
+        avisoBusca = `Nenhuma oportunidade encontrada nas ${paginasVarridas} primeiras páginas do PNCP com esses filtros. Tente outra palavra, outro município ou consulte o portal oficial.`;
+      }
+    } else {
+      // Sem filtro local: uma página, como antes.
+      const dados = await buscarPagina(pagina);
+      totalNaBase = dados.totalRegistros || 0;
+      totalPaginasBase = dados.totalPaginas || 1;
+      listaFiltrada = dados.data || [];
+      paginasVarridas = 1;
+    }
 
     const agora = Date.now();
-    const itens = lista.slice(0, 10).map((c) => {
+    const itens = listaFiltrada.slice(0, 10).map((c) => {
       const comp = compatibilidade(c);
       const encerramento = c.dataEncerramentoProposta
         ? new Date(c.dataEncerramentoProposta)
@@ -131,6 +277,7 @@ export default async function handler(req, res) {
         valorEstimado: c.valorTotalEstimado,
         encerramentoProposta: c.dataEncerramentoProposta,
         diasParaEncerrar: dias,
+        statusMei: comp.statusMei,
         compativelMei: comp.compativelMei,
         motivoMei: comp.motivoMei,
         numeroControle: c.numeroControlePNCP,
@@ -141,10 +288,15 @@ export default async function handler(req, res) {
     });
 
     return res.status(200).json({
-      total: dados.totalRegistros || 0,
-      totalFiltrado: lista.length,
-      pagina: dados.pagina || pagina,
-      totalPaginas: dados.totalPaginas || 1,
+      // total: oportunidades abertas na base (UF/modalidade), sem o filtro
+      // local. totalFiltrado: o que a consulta com filtros realmente achou
+      // — é este número que o site deve exibir quando há filtro.
+      total: totalNaBase,
+      totalFiltrado: temFiltroLocal ? listaFiltrada.length : totalNaBase,
+      pagina,
+      totalPaginas: totalPaginasBase,
+      paginasVarridas,
+      avisoBusca,
       fonte: "PNCP - Portal Nacional de Contratações Públicas",
       itens,
     });
