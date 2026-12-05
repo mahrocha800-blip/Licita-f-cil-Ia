@@ -116,8 +116,12 @@ export default async function handler(req, res) {
     const dados = await resposta.json();
 
     if (!resposta.ok) {
+      // DIAGNÓSTICO TEMPORÁRIO (2026-12-05): expor o status da
+      // Gemini para identificar a causa da falha do chat. Reverter
+      // após o diagnóstico.
       return res.status(502).json({
         error: "Não foi possível consultar a inteligência artificial.",
+        diagnostico: "Gemini HTTP " + resposta.status,
       });
     }
 
