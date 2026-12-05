@@ -1,126 +1,89 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#102b46">
-  <title>Licita Fácil IA</title>
+  <meta name="description" content="Licita Fácil IA — assistente para MEIs e pequenos fornecedores participarem de licitações públicas: busca no PNCP, análise de editais, checklist de documentos e simulador de margem.">
+  <title>Licita Fácil IA — Licitações simples para MEI e pequenos fornecedores</title>
   <style>
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: Arial, sans-serif;
-      background: #f2f5f9;
-      color: #203047;
+    body { margin: 0; font-family: Arial, sans-serif; background: #f2f5f9; color: #203047; line-height: 1.5; }
+    header { background: #102b46; color: white; padding: 28px 16px 20px; text-align: center; }
+    header h1 { margin: 0 0 8px; font-size: 30px; }
+    header p { margin: 0; opacity: 0.9; }
+    nav { background: #0a1f33; padding: 10px 16px; text-align: center; position: sticky; top: 0; z-index: 10; }
+    nav a { color: #fff; text-decoration: none; margin: 0 10px; font-size: 14px; font-weight: bold; display: inline-block; padding: 4px 0; }
+    nav a:hover { color: #7ee0c3; }
+    main { max-width: 820px; margin: 24px auto; padding: 0 16px 40px; }
+    .painel { background: white; padding: 24px; border-radius: 14px; box-shadow: 0 4px 18px #00000012; margin-bottom: 20px; }
+    h2 { color: #102b46; margin-top: 0; }
+    h3 { color: #102b46; }
+    label { display: block; margin: 16px 0 6px; font-weight: bold; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #fff;
     }
-    header {
-      background: #102b46;
-      color: white;
-      padding: 24px 16px;
-      text-align: center;
-    }
-    header h1 { margin: 0 0 8px; }
-    header p { margin: 0; }
-    main {
-      max-width: 760px;
-      margin: 30px auto;
-      padding: 0 16px;
-    }
-    .painel {
-      background: white;
-      padding: 24px;
-      border-radius: 14px;
-      box-shadow: 0 4px 18px #00000012;
-      margin-bottom: 20px;
-    }
-    input[type="text"] {
-      width: 100%;
-      padding: 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font: inherit;
-    }
+    textarea { width: 100%; min-height: 120px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; resize: vertical; }
+    button { margin-top: 14px; padding: 13px 20px; border: 0; border-radius: 8px; background: #087e69; color: white; font-size: 16px; font-weight: bold; cursor: pointer; }
+    button:hover { background: #066653; }
+    button.secundario { background: #102b46; }
+    button.secundario:hover { background: #0a1f33; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .aviso { margin-top: 18px; padding: 14px; background: #eef5fb; border-radius: 8px; line-height: 1.6; white-space: pre-wrap; }
     .linha { display: flex; gap: 12px; flex-wrap: wrap; }
     .linha > div { flex: 1; min-width: 140px; }
-    .oportunidade {
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 14px;
-      margin-top: 12px;
-      line-height: 1.5;
-    }
+    .oportunidade { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-top: 12px; line-height: 1.55; }
     .oportunidade strong { color: #102b46; }
     .oportunidade a { color: #087e69; font-weight: bold; }
-    h2 { color: #102b46; }
-    label {
-      display: block;
-      margin: 18px 0 8px;
-      font-weight: bold;
-    }
-    textarea {
-      width: 100%;
-      min-height: 120px;
-      padding: 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font: inherit;
-      resize: vertical;
-    }
-    button {
-      margin-top: 14px;
-      padding: 13px 20px;
-      border: 0;
-      border-radius: 8px;
-      background: #087e69;
-      color: white;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    button:hover { background: #066653; }
-    .aviso {
-      margin-top: 18px;
-      padding: 14px;
-      background: #eef5fb;
-      border-radius: 8px;
-      line-height: 1.5;
-    }
-    footer {
-      text-align: center;
-      padding: 20px;
-      color: #64748b;
-      font-size: 13px;
-    }
+    .selo-mei { display: inline-block; background: #087e69; color: #fff; font-size: 13px; font-weight: bold; border-radius: 20px; padding: 3px 10px; margin: 6px 0; }
+    .selo-mei.nao { background: #64748b; }
+    .prazo-urgente { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 12px; margin-top: 10px; }
+    .prazo-normal { background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; padding: 12px; margin-top: 10px; }
+    .check-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid #eef2f7; }
+    .check-item input { width: 20px; height: 20px; margin-top: 2px; accent-color: #087e69; }
+    .check-item small { color: #64748b; display: block; }
+    .planos { display: flex; gap: 14px; flex-wrap: wrap; }
+    .plano { flex: 1; min-width: 200px; border: 2px solid #e2e8f0; border-radius: 14px; padding: 18px; text-align: center; }
+    .plano.destaque { border-color: #087e69; }
+    .plano .preco { font-size: 26px; font-weight: bold; color: #102b46; margin: 8px 0; }
+    .plano ul { text-align: left; padding-left: 20px; }
+    .resultado-sim { background: #eef5fb; border-radius: 10px; padding: 16px; margin-top: 16px; font-size: 17px; }
+    .resultado-sim .verde { color: #087e69; font-weight: bold; }
+    .resultado-sim .vermelho { color: #b91c1c; font-weight: bold; }
+    footer { text-align: center; padding: 24px 16px; color: #64748b; font-size: 13px; }
+    footer a { color: #087e69; }
   </style>
 </head>
 <body>
   <header>
     <h1>📋 Licita Fácil IA</h1>
-    <p>Seu assistente para participar de licitações públicas</p>
+    <p>Licitações públicas explicadas de forma simples, para MEI e pequenos fornecedores</p>
   </header>
+  <nav>
+    <a href="#chat">Assistente</a>
+    <a href="#oportunidades">Oportunidades</a>
+    <a href="#analise">Analisar edital</a>
+    <a href="#checklist">Documentos</a>
+    <a href="#simulador">Simulador</a>
+    <a href="#planos">Planos</a>
+  </nav>
 
   <main>
-    <section class="painel">
-      <h2>Como podemos ajudar?</h2>
-      <p>Digite sua dúvida sobre licitações, editais ou documentos.</p>
-
+    <section class="painel" id="chat">
+      <h2>💬 Assistente de licitações</h2>
+      <p>Digite sua dúvida sobre licitações, editais, SICAF, pregão eletrônico ou documentos.</p>
       <form id="formulario">
         <label for="pergunta">Sua pergunta:</label>
         <textarea id="pergunta" placeholder="Ex.: Quais documentos preciso para participar de um pregão eletrônico?" required></textarea>
         <button type="submit">Enviar pergunta</button>
       </form>
-
-      <div class="aviso" id="resposta">
-        <strong>Assistente pronto.</strong><br>
-        Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.
-      </div>
+      <div class="aviso" id="resposta"><strong>Assistente pronto.</strong>
+Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</div>
     </section>
 
-    <section class="painel">
-      <h2>Oportunidades no PNCP</h2>
+    <section class="painel" id="oportunidades">
+      <h2>🔍 Oportunidades no PNCP</h2>
       <p>Licitações com proposta aberta, direto do Portal Nacional de Contratações Públicas. Confira sempre o edital original antes de participar.</p>
-
       <form id="form-busca">
         <div class="linha">
           <div>
@@ -132,101 +95,387 @@
             <input type="text" id="uf" value="BA" maxlength="2">
           </div>
         </div>
+        <div class="linha">
+          <div>
+            <label for="modalidade">Modalidade</label>
+            <select id="modalidade">
+              <option value="">Todas</option>
+              <option value="pregao-eletronico">Pregão Eletrônico</option>
+              <option value="dispensa">Dispensa</option>
+              <option value="credenciamento">Credenciamento</option>
+              <option value="concorrencia">Concorrência</option>
+              <option value="inexigibilidade">Inexigibilidade</option>
+            </select>
+          </div>
+          <div>
+            <label for="municipio">Município (opcional)</label>
+            <input type="text" id="municipio" placeholder="Ex.: Macaúbas">
+          </div>
+        </div>
         <button type="submit">Buscar oportunidades</button>
       </form>
-
       <div id="resultados"></div>
       <p style="font-size:13px;color:#64748b">Fonte: PNCP — <a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener">pncp.gov.br/app/editais</a></p>
     </section>
+
+    <section class="painel" id="alertas">
+      <h2>⏰ Alertas de prazos</h2>
+      <p>Os prazos das oportunidades da sua última busca, ordenados pelo vencimento. Os que vencem em até 7 dias aparecem em destaque.</p>
+      <div id="lista-prazos"><p>Faça uma busca de oportunidades acima para ver os prazos aqui.</p></div>
+    </section>
+
+    <section class="painel" id="analise">
+      <h2>📄 Análise inteligente de edital</h2>
+      <p>Cole o texto do edital abaixo. A IA resume em linguagem simples, lista produtos e quantidades, documentos de habilitação, prazos e riscos. Ela usa só o que está no texto — quando algo não estiver lá, ela avisa.</p>
+      <form id="form-analise">
+        <label for="texto-edital">Texto do edital:</label>
+        <textarea id="texto-edital" style="min-height:200px" placeholder="Cole aqui o texto do edital (copiado do PDF ou do site do PNCP)..." required></textarea>
+        <button type="submit">Analisar edital com IA</button>
+      </form>
+      <div class="aviso" id="resultado-analise" style="display:none"></div>
+    </section>
+
+    <section class="painel" id="checklist">
+      <h2>✅ Checklist de documentos</h2>
+      <p>Marque os documentos que você já tem. O que você marcar fica salvo neste navegador.</p>
+      <div id="lista-checklist"></div>
+      <p id="progresso-checklist" style="font-weight:bold;color:#102b46"></p>
+      <button type="button" class="secundario" id="limpar-checklist">Limpar marcações</button>
+    </section>
+
+    <section class="painel" id="simulador">
+      <h2>💰 Simulador de custos e margem</h2>
+      <p>Simule o preço da sua proposta e veja quanto sobra de lucro. Os valores são uma simulação — confira os custos reais antes de enviar a proposta.</p>
+      <form id="form-simulador">
+        <div class="linha">
+          <div>
+            <label for="custo">Custo do produto/serviço (R$)</label>
+            <input type="number" id="custo" min="0" step="0.01" placeholder="Ex.: 1000" required>
+          </div>
+          <div>
+            <label for="impostos">Impostos (%)</label>
+            <input type="number" id="impostos" min="0" step="0.01" placeholder="Ex.: 6" required>
+          </div>
+        </div>
+        <div class="linha">
+          <div>
+            <label for="frete">Frete e outras despesas (R$)</label>
+            <input type="number" id="frete" min="0" step="0.01" placeholder="Ex.: 150" required>
+          </div>
+          <div>
+            <label for="preco">Preço da proposta (R$)</label>
+            <input type="number" id="preco" min="0" step="0.01" placeholder="Ex.: 1500" required>
+          </div>
+        </div>
+        <button type="submit">Calcular margem</button>
+      </form>
+      <div class="resultado-sim" id="resultado-simulador" style="display:none"></div>
+    </section>
+
+    <section class="painel" id="acompanhadas">
+      <h2>📌 Licitações acompanhadas</h2>
+      <p>Toque em “Acompanhar” em uma oportunidade para guardá-la aqui. A lista fica salva neste navegador.</p>
+      <div id="lista-acompanhadas"><p>Nenhuma licitação acompanhada ainda.</p></div>
+    </section>
+
+    <section class="painel" id="planos">
+      <h2>⭐ Planos e assinatura</h2>
+      <p><strong>A assinatura ainda não está ativa.</strong> Os planos abaixo são a prévia do que vem por aí — o pagamento será liberado em breve. Deixe seu interesse: quando a assinatura abrir, avisaremos.</p>
+      <div class="planos">
+        <div class="plano">
+          <h3>Gratuito</h3>
+          <div class="preco">R$ 0</div>
+          <ul>
+            <li>Assistente de IA (perguntas básicas)</li>
+            <li>Busca de oportunidades no PNCP</li>
+            <li>Checklist de documentos</li>
+          </ul>
+          <button type="button" class="secundario" onclick="alert('Plano Gratuito: você já pode usar as funções gratuitas do site agora mesmo.')">Usar grátis</button>
+        </div>
+        <div class="plano destaque">
+          <h3>Pro</h3>
+          <div class="preco">R$ 19,90/mês</div>
+          <ul>
+            <li>Tudo do Gratuito</li>
+            <li>Análise inteligente de editais com IA</li>
+            <li>Alertas de prazos</li>
+            <li>Simulador de custos e margem</li>
+            <li>Histórico de licitações acompanhadas</li>
+          </ul>
+          <button type="button" onclick="alert('Plano Pro (R$ 19,90/mês): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado.')">Quero o Pro em breve</button>
+        </div>
+        <div class="plano">
+          <h3>Premium</h3>
+          <div class="preco">R$ 49,90/mês</div>
+          <ul>
+            <li>Tudo do Pro</li>
+            <li>Busca automática de oportunidades compatíveis com o seu negócio</li>
+            <li>Prioridade no suporte</li>
+          </ul>
+          <button type="button" onclick="alert('Plano Premium (R$ 49,90/mês): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado.')">Quero o Premium em breve</button>
+        </div>
+      </div>
+      <p style="font-size:13px;color:#64748b">Preços sugeridos e editáveis. Não pedimos dados de cartão: não há cobrança real nesta versão.</p>
+    </section>
   </main>
 
-  <footer>Licita Fácil IA · Tecnologia para pequenos fornecedores</footer>
+  <footer>
+    Licita Fácil IA · Tecnologia para pequenos fornecedores<br>
+    Fontes oficiais: <a href="https://pncp.gov.br" target="_blank" rel="noopener">PNCP</a> · <a href="https://www.gov.br/compras" target="_blank" rel="noopener">Compras.gov.br</a> · Lei 14.133/2021<br>
+    As informações são orientações gerais e não garantem vitória em licitações. Confira sempre o edital original.
+  </footer>
 
   <script>
+  function escapar(texto) {
+    return String(texto || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function dinheiro(valor) {
+    return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+  function dataBR(iso) {
+    if (!iso) return "Prazo: confira no edital";
+    return new Date(iso).toLocaleDateString("pt-BR");
+  }
+
+  // ---- Assistente (chat) ----
   const formulario = document.getElementById("formulario");
   const campoPergunta = document.getElementById("pergunta");
   const areaResposta = document.getElementById("resposta");
   const botao = formulario.querySelector("button");
-
   formulario.addEventListener("submit", async function(event) {
     event.preventDefault();
-
     const pergunta = campoPergunta.value.trim();
     if (!pergunta) return;
-
     botao.disabled = true;
     botao.textContent = "Consultando...";
     areaResposta.textContent = "Preparando sua resposta...";
-
     try {
       const resposta = await fetch("/api/chat", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pergunta })
       });
-
       const dados = await resposta.json();
-
-      if (!resposta.ok) {
-        throw new Error(dados.error || "Falha na consulta.");
-      }
-
+      if (!resposta.ok) throw new Error(dados.error || "Falha na consulta.");
       areaResposta.textContent = dados.resposta;
-
     } catch (erro) {
-      areaResposta.textContent =
-        "Erro ao consultar a IA: " + erro.message;
+      areaResposta.textContent = "Erro ao consultar a IA: " + erro.message;
     } finally {
       botao.disabled = false;
       botao.textContent = "Enviar pergunta";
     }
   });
 
+  // ---- Histórico de acompanhadas (localStorage) ----
+  function lerAcompanhadas() {
+    try { return JSON.parse(localStorage.getItem("licita_acompanhadas") || "[]"); }
+    catch (e) { return []; }
+  }
+  function salvarAcompanhadas(lista) {
+    localStorage.setItem("licita_acompanhadas", JSON.stringify(lista));
+    renderAcompanhadas();
+  }
+  function renderAcompanhadas() {
+    const lista = lerAcompanhadas();
+    const area = document.getElementById("lista-acompanhadas");
+    if (!lista.length) {
+      area.innerHTML = "<p>Nenhuma licitação acompanhada ainda.</p>";
+      return;
+    }
+    area.innerHTML = lista.map(function(item, i) {
+      return "<div class='oportunidade'><strong>" + escapar(item.objeto) + "</strong><br>" +
+        escapar(item.orgao || "") + " — " + escapar(item.municipio || "") + "/" + escapar(item.uf || "") + "<br>" +
+        "Propostas até: " + dataBR(item.encerramentoProposta) + " · " + dinheiro(item.valorEstimado) + "<br>" +
+        "<a href='" + escapar(item.linkEdital) + "' target='_blank' rel='noopener'>Ver edital no PNCP</a> · " +
+        "<a href='#' data-remover='" + i + "'>Remover</a></div>";
+    }).join("");
+    area.querySelectorAll("[data-remover]").forEach(function(el) {
+      el.addEventListener("click", function(e) {
+        e.preventDefault();
+        const lista2 = lerAcompanhadas();
+        lista2.splice(Number(el.getAttribute("data-remover")), 1);
+        salvarAcompanhadas(lista2);
+      });
+    });
+  }
+  renderAcompanhadas();
+
+  // ---- Busca PNCP + alertas de prazos ----
+  let ultimasOportunidades = [];
   const formBusca = document.getElementById("form-busca");
   const areaResultados = document.getElementById("resultados");
-
   formBusca.addEventListener("submit", async function(event) {
     event.preventDefault();
     const palavra = document.getElementById("palavra").value.trim();
     const uf = document.getElementById("uf").value.trim() || "BA";
+    const modalidade = document.getElementById("modalidade").value;
+    const municipio = document.getElementById("municipio").value.trim();
     areaResultados.innerHTML = "<p>Buscando no PNCP...</p>";
-
     try {
       const params = new URLSearchParams({ uf });
       if (palavra) params.set("palavra", palavra);
+      if (modalidade) params.set("modalidade", modalidade);
+      if (municipio) params.set("municipio", municipio);
       const resposta = await fetch("/api/pncp?" + params.toString());
       const dados = await resposta.json();
-
-      if (!resposta.ok) {
-        throw new Error(dados.error || "Falha na busca.");
-      }
-
-      if (!dados.itens || dados.itens.length === 0) {
-        areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros. Tente outra palavra ou outro estado, ou consulte o portal oficial do PNCP.</p>";
+      if (!resposta.ok) throw new Error(dados.error || "Falha na busca.");
+      ultimasOportunidades = dados.itens || [];
+      renderPrazos(ultimasOportunidades);
+      if (!ultimasOportunidades.length) {
+        areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros. Tente outra palavra, outra modalidade ou outro estado, ou consulte o portal oficial do PNCP.</p>";
         return;
       }
-
+      const acompanhadas = lerAcompanhadas();
       areaResultados.innerHTML =
-        "<p><strong>" + dados.total + " oportunidade(s) encontrada(s)</strong> — Fonte: " + dados.fonte + "</p>" +
-        dados.itens.map(function(item) {
-          const valor = item.valorEstimado
-            ? "Valor estimado: R$ " + Number(item.valorEstimado).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
-            : "Valor estimado: não informado";
-          const prazo = item.encerramentoProposta
-            ? "Propostas até: " + new Date(item.encerramentoProposta).toLocaleDateString("pt-BR")
-            : "Prazo: confira no edital";
-          return "<div class='oportunidade'><strong>" + (item.objeto || "Sem descrição") + "</strong><br>" +
-            (item.orgao || "") + " — " + (item.municipio || "") + "/" + (item.uf || "") + "<br>" +
-            (item.modalidade || "") + " · " + valor + "<br>" + prazo + "<br>" +
-            "<a href='" + item.linkEdital + "' target='_blank' rel='noopener'>Ver edital no PNCP</a></div>";
+        "<p><strong>" + dados.total + " oportunidade(s) aberta(s) no total</strong> — Fonte: " + escapar(dados.fonte) + "</p>" +
+        ultimasOportunidades.map(function(item, i) {
+          const valor = item.valorEstimado != null ? "Valor estimado: " + dinheiro(item.valorEstimado) : "Valor estimado: não informado";
+          const prazo = "Propostas até: " + dataBR(item.encerramentoProposta) +
+            (item.diasParaEncerrar != null ? " (" + item.diasParaEncerrar + " dia(s))" : "");
+          const selo = item.compativelMei
+            ? "<span class='selo-mei'>✓ Compatível com MEI</span>"
+            : "<span class='selo-mei nao'>Verificar compatibilidade com MEI</span>";
+          const ja = acompanhadas.some(function(a) { return a.numeroControle === item.numeroControle; });
+          return "<div class='oportunidade'><strong>" + escapar(item.objeto || "Sem descrição") + "</strong><br>" +
+            selo + "<br><small>" + escapar(item.motivoMei || "") + "</small><br>" +
+            escapar(item.orgao || "") + " — " + escapar(item.municipio || "") + "/" + escapar(item.uf || "") + "<br>" +
+            escapar(item.modalidade || "") + " · " + valor + "<br>" + prazo + "<br>" +
+            "<a href='" + escapar(item.linkEdital) + "' target='_blank' rel='noopener'>Ver edital no PNCP</a> · " +
+            "<a href='#' data-acompanhar='" + i + "'>" + (ja ? "✓ Acompanhando" : "Acompanhar") + "</a></div>";
         }).join("");
+      areaResultados.querySelectorAll("[data-acompanhar]").forEach(function(el) {
+        el.addEventListener("click", function(e) {
+          e.preventDefault();
+          const item = ultimasOportunidades[Number(el.getAttribute("data-acompanhar"))];
+          const lista = lerAcompanhadas();
+          if (!lista.some(function(a) { return a.numeroControle === item.numeroControle; })) {
+            lista.push(item);
+            salvarAcompanhadas(lista);
+            el.textContent = "✓ Acompanhando";
+          }
+        });
+      });
     } catch (erro) {
-      areaResultados.innerHTML = "<p>Erro na busca: " + erro.message + "</p>";
+      areaResultados.innerHTML = "<p>Erro na busca: " + escapar(erro.message) + "</p>";
     }
   });
-</script>
+
+  function renderPrazos(itens) {
+    const area = document.getElementById("lista-prazos");
+    const comPrazo = itens.filter(function(i) { return i.encerramentoProposta; })
+      .sort(function(a, b) { return new Date(a.encerramentoProposta) - new Date(b.encerramentoProposta); });
+    if (!comPrazo.length) {
+      area.innerHTML = "<p>Nenhum prazo encontrado nesta busca.</p>";
+      return;
+    }
+    area.innerHTML = comPrazo.map(function(item) {
+      const urgente = item.diasParaEncerrar != null && item.diasParaEncerrar <= 7;
+      return "<div class='" + (urgente ? "prazo-urgente" : "prazo-normal") + "'><strong>" +
+        (urgente ? "⚠️ Vence em até 7 dias — " : "") + dataBR(item.encerramentoProposta) +
+        (item.diasParaEncerrar != null ? " (" + item.diasParaEncerrar + " dia(s))" : "") + "</strong><br>" +
+        escapar(item.objeto || "") + "<br><small>" + escapar(item.orgao || "") + " — " + escapar(item.municipio || "") + "/" + escapar(item.uf || "") + "</small></div>";
+    }).join("");
+  }
+
+  // ---- Análise de edital ----
+  const formAnalise = document.getElementById("form-analise");
+  const areaAnalise = document.getElementById("resultado-analise");
+  formAnalise.addEventListener("submit", async function(event) {
+    event.preventDefault();
+    const texto = document.getElementById("texto-edital").value.trim();
+    if (texto.length < 100) {
+      areaAnalise.style.display = "block";
+      areaAnalise.textContent = "Cole um trecho maior do edital (pelo menos 100 caracteres) para analisar.";
+      return;
+    }
+    const botaoAnalise = formAnalise.querySelector("button");
+    botaoAnalise.disabled = true;
+    botaoAnalise.textContent = "Analisando...";
+    areaAnalise.style.display = "block";
+    areaAnalise.textContent = "Analisando o edital com a IA...";
+    try {
+      const resposta = await fetch("/api/analise", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto })
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.error || "Falha na análise.");
+      areaAnalise.textContent = dados.analise + "\n\n—\n" + dados.aviso;
+    } catch (erro) {
+      areaAnalise.textContent = "Erro ao analisar o edital: " + erro.message;
+    } finally {
+      botaoAnalise.disabled = false;
+      botaoAnalise.textContent = "Analisar edital com IA";
+    }
+  });
+
+  // ---- Checklist de documentos ----
+  const DOCUMENTOS = [
+    { id: "ccmei", nome: "CCMEI — Certificado da Condição de MEI", desc: "Para quem é MEI. Baixe no Portal do Empreendedor." },
+    { id: "cnpj", nome: "Cartão CNPJ", desc: "Comprovante de inscrição e situação cadastral da empresa." },
+    { id: "sicaf", nome: "Cadastro no SICAF", desc: "Cadastro no Sistema de Cadastramento Unificado de Fornecedores (Compras.gov.br). Evita enviar vários documentos repetidos." },
+    { id: "cert-federal", nome: "Certidão de Débitos Federais (Receita Federal)", desc: "Prova que a empresa está em dia com os tributos federais." },
+    { id: "cert-estadual", nome: "Certidão de Débitos Estaduais (SEFAZ)", desc: "Prova que a empresa está em dia com os tributos do estado." },
+    { id: "cert-municipal", nome: "Certidão de Débitos Municipais", desc: "Prova que a empresa está em dia com os tributos do município." },
+    { id: "fgts", nome: "Certidão de Regularidade do FGTS", desc: "Emitida pela Caixa Econômica Federal." },
+    { id: "trabalhista", nome: "Certidão Negativa de Débitos Trabalhistas (CNDT)", desc: "Emitida pela Justiça do Trabalho." },
+    { id: "falencia", nome: "Certidão Negativa de Falência", desc: "Emitida pelo cartório distribuidor da sua cidade." },
+    { id: "contrato", nome: "Contrato social ou CCMEI + RG/CPF do responsável", desc: "Documentos que provam quem é a empresa e quem a representa." }
+  ];
+  function lerChecklist() {
+    try { return JSON.parse(localStorage.getItem("licita_checklist") || "{}"); }
+    catch (e) { return {}; }
+  }
+  function renderChecklist() {
+    const estado = lerChecklist();
+    const area = document.getElementById("lista-checklist");
+    area.innerHTML = DOCUMENTOS.map(function(doc) {
+      return "<label class='check-item'><input type='checkbox' data-doc='" + doc.id + "'" + (estado[doc.id] ? " checked" : "") + ">" +
+        "<span><strong>" + doc.nome + "</strong><small>" + doc.desc + "</small></span></label>";
+    }).join("");
+    const feitos = DOCUMENTOS.filter(function(d) { return estado[d.id]; }).length;
+    document.getElementById("progresso-checklist").textContent =
+      feitos + " de " + DOCUMENTOS.length + " documentos prontos.";
+    area.querySelectorAll("input[type=checkbox]").forEach(function(cb) {
+      cb.addEventListener("change", function() {
+        const estado2 = lerChecklist();
+        estado2[cb.getAttribute("data-doc")] = cb.checked;
+        localStorage.setItem("licita_checklist", JSON.stringify(estado2));
+        renderChecklist();
+      });
+    });
+  }
+  renderChecklist();
+  document.getElementById("limpar-checklist").addEventListener("click", function() {
+    localStorage.removeItem("licita_checklist");
+    renderChecklist();
+  });
+
+  // ---- Simulador de custos e margem ----
+  const formSim = document.getElementById("form-simulador");
+  formSim.addEventListener("submit", function(event) {
+    event.preventDefault();
+    const custo = Number(document.getElementById("custo").value) || 0;
+    const impostosPct = Number(document.getElementById("impostos").value) || 0;
+    const frete = Number(document.getElementById("frete").value) || 0;
+    const preco = Number(document.getElementById("preco").value) || 0;
+    const impostos = preco * impostosPct / 100;
+    const custoTotal = custo + impostos + frete;
+    const lucro = preco - custoTotal;
+    const margem = preco > 0 ? (lucro / preco * 100) : 0;
+    const area = document.getElementById("resultado-simulador");
+    area.style.display = "block";
+    area.innerHTML =
+      "Custo total: <strong>" + dinheiro(custoTotal) + "</strong> (produto/serviço " + dinheiro(custo) +
+      " + impostos " + dinheiro(impostos) + " + frete/despesas " + dinheiro(frete) + ")<br>" +
+      "Preço da proposta: <strong>" + dinheiro(preco) + "</strong><br>" +
+      "Lucro: <span class='" + (lucro >= 0 ? "verde" : "vermelho") + "'>" + dinheiro(lucro) + "</span><br>" +
+      "Margem: <span class='" + (lucro >= 0 ? "verde" : "vermelho") + "'>" + margem.toFixed(1) + "%</span><br>" +
+      "<small>" + (lucro >= 0
+        ? "Nesta simulação, a proposta dá lucro. Confira os custos reais antes de enviar."
+        : "Nesta simulação, a proposta dá prejuízo. Revise o preço ou os custos antes de enviar.") + "</small>";
+  });
+  </script>
 </body>
 </html>
-
