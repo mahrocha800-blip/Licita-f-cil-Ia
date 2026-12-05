@@ -58,7 +58,7 @@ export default async function handler(req, res) {
     if (uf) params.set("uf", uf);
     if (codigoModalidade) params.set("codigoModalidadeContratacao", String(codigoModalidade));
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 20000);
+    const t = setTimeout(() => ctrl.abort(), 15000);
     try {
       const r = await fetch(`${urlBase}?${params.toString()}`, {
         headers: headersPncp,
@@ -217,10 +217,12 @@ export default async function handler(req, res) {
     let avisoBusca = null;
 
     if (temFiltroLocal) {
-      // Varredura SEQUENCIAL (o PNCP bloqueou com 502 em paralelo):
-      // até 5 páginas de 50, parando quando já temos 10 resultados para
-      // exibir. O contador reflete o que foi encontrado na varredura.
-      const MAX_PAGINAS = 5;
+      // Varredura SEQUENCIAL (o PNCP bloqueou com 502 em paralelo e cada
+      // página leva ~15-20 s): no máximo 3 páginas de 50, parando quando
+      // já temos 10 resultados para exibir. Se uma página falhar por
+      // lentidão, devolvemos o que já foi varrido em vez de dar erro.
+      // O contador reflete o que foi encontrado na varredura.
+      const MAX_PAGINAS = 3;
       const ALVO = 10;
       let base = cacheHit && Date.now() - cacheHit.quando < CACHE_TTL_MS
         ? cacheHit.registros
@@ -228,7 +230,13 @@ export default async function handler(req, res) {
       if (!base) {
         base = [];
         for (let p = 1; p <= MAX_PAGINAS; p++) {
-          const dados = await buscarPagina(p);
+          let dados;
+          try {
+            dados = await buscarPagina(p);
+          } catch (e) {
+            if (p === 1) throw e;
+            break; // página lenta/bloqueada: usa o que já foi varrido
+          }
           if (p === 1) {
             totalNaBase = dados.totalRegistros || 0;
             totalPaginasBase = dados.totalPaginas || 1;
