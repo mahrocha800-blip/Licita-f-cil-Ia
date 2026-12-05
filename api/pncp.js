@@ -35,16 +35,24 @@ export default async function handler(req, res) {
       d.getDate()
     ).padStart(2, "0")}`;
 
-  const params = new URLSearchParams({
-    dataInicial: fmt(hoje),
-    dataFinal: fmt(fim),
-    pagina: String(pagina),
-    tamanhoPagina: "50",
-  });
-  if (uf) params.set("uf", uf);
-  if (codigoModalidade) params.set("codigoModalidadeContratacao", String(codigoModalidade));
-
-  const url = `https://pncp.gov.br/api/consulta/v1/contratacoes/proposta?${params.toString()}`;
+  const urlBase = "https://pncp.gov.br/api/consulta/v1/contratacoes/proposta";
+  const headersPncp = {
+    Accept: "application/json",
+    "User-Agent": "LicitaFacilIA/1.0 (contato via site)",
+  };
+  const buscarPagina = async (p) => {
+    const params = new URLSearchParams({
+      dataInicial: fmt(hoje),
+      dataFinal: fmt(fim),
+      pagina: String(p),
+      tamanhoPagina: "50",
+    });
+    if (uf) params.set("uf", uf);
+    if (codigoModalidade) params.set("codigoModalidadeContratacao", String(codigoModalidade));
+    const r = await fetch(`${urlBase}?${params.toString()}`, { headers: headersPncp });
+    if (!r.ok) throw new Error("PNCP " + r.status);
+    return r.json();
+  };
 
   const normalizar = (s) =>
     (s || "")
@@ -86,25 +94,14 @@ export default async function handler(req, res) {
   }
 
   try {
-    const resposta = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "LicitaFacilIA/1.0 (contato via site)",
-      },
-    });
-
-    if (!resposta.ok) {
-      return res.status(502).json({
-        error:
-          "O PNCP não respondeu agora (erro " +
-          resposta.status +
-          "). Tente novamente em alguns minutos ou use o link do portal oficial abaixo.",
-        fonte: "https://pncp.gov.br/app/editais",
-      });
-    }
-
-    const dados = await resposta.json();
-    let lista = dados.data || [];
+    // A busca por palavra/município é feita aqui, porque o PNCP nem sempre
+    // filtra por palavra-chave. Quando há filtro, varremos 3 páginas em
+    // paralelo para aumentar a chance de encontrar resultados.
+    const precisaFiltrar = Boolean(palavra || municipio);
+    const paginas = precisaFiltrar ? [pagina, pagina + 1, pagina + 2] : [pagina];
+    const resultados = await Promise.all(paginas.map(buscarPagina));
+    const dados = resultados[0];
+    let lista = resultados.flatMap((d) => d.data || []);
 
     // O endpoint do PNCP nem sempre filtra por palavra-chave: filtramos aqui.
     if (palavra) {
