@@ -32,7 +32,26 @@
       padding: 24px;
       border-radius: 14px;
       box-shadow: 0 4px 18px #00000012;
+      margin-bottom: 20px;
     }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: inherit;
+    }
+    .linha { display: flex; gap: 12px; flex-wrap: wrap; }
+    .linha > div { flex: 1; min-width: 140px; }
+    .oportunidade {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 12px;
+      line-height: 1.5;
+    }
+    .oportunidade strong { color: #102b46; }
+    .oportunidade a { color: #087e69; font-weight: bold; }
     h2 { color: #102b46; }
     label {
       display: block;
@@ -93,9 +112,31 @@
       </form>
 
       <div class="aviso" id="resposta">
-        <strong>Assistente em preparação.</strong><br>
-        Esta é a primeira versão visual da plataforma. A inteligência artificial será conectada em uma próxima etapa.
+        <strong>Assistente pronto.</strong><br>
+        Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.
       </div>
+    </section>
+
+    <section class="painel">
+      <h2>Oportunidades no PNCP</h2>
+      <p>Licitações com proposta aberta, direto do Portal Nacional de Contratações Públicas. Confira sempre o edital original antes de participar.</p>
+
+      <form id="form-busca">
+        <div class="linha">
+          <div>
+            <label for="palavra">O que você vende?</label>
+            <input type="text" id="palavra" placeholder="Ex.: merenda, limpeza, material de escritório">
+          </div>
+          <div>
+            <label for="uf">Estado</label>
+            <input type="text" id="uf" value="BA" maxlength="2">
+          </div>
+        </div>
+        <button type="submit">Buscar oportunidades</button>
+      </form>
+
+      <div id="resultados"></div>
+      <p style="font-size:13px;color:#64748b">Fonte: PNCP — <a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener">pncp.gov.br/app/editais</a></p>
     </section>
   </main>
 
@@ -142,6 +183,50 @@
       botao.textContent = "Enviar pergunta";
     }
   });
+
+  const formBusca = document.getElementById("form-busca");
+  const areaResultados = document.getElementById("resultados");
+
+  formBusca.addEventListener("submit", async function(event) {
+    event.preventDefault();
+    const palavra = document.getElementById("palavra").value.trim();
+    const uf = document.getElementById("uf").value.trim() || "BA";
+    areaResultados.innerHTML = "<p>Buscando no PNCP...</p>";
+
+    try {
+      const params = new URLSearchParams({ uf });
+      if (palavra) params.set("palavra", palavra);
+      const resposta = await fetch("/api/pncp?" + params.toString());
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(dados.error || "Falha na busca.");
+      }
+
+      if (!dados.itens || dados.itens.length === 0) {
+        areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros. Tente outra palavra ou outro estado, ou consulte o portal oficial do PNCP.</p>";
+        return;
+      }
+
+      areaResultados.innerHTML =
+        "<p><strong>" + dados.total + " oportunidade(s) encontrada(s)</strong> — Fonte: " + dados.fonte + "</p>" +
+        dados.itens.map(function(item) {
+          const valor = item.valorEstimado
+            ? "Valor estimado: R$ " + Number(item.valorEstimado).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
+            : "Valor estimado: não informado";
+          const prazo = item.encerramentoProposta
+            ? "Propostas até: " + new Date(item.encerramentoProposta).toLocaleDateString("pt-BR")
+            : "Prazo: confira no edital";
+          return "<div class='oportunidade'><strong>" + (item.objeto || "Sem descrição") + "</strong><br>" +
+            (item.orgao || "") + " — " + (item.municipio || "") + "/" + (item.uf || "") + "<br>" +
+            (item.modalidade || "") + " · " + valor + "<br>" + prazo + "<br>" +
+            "<a href='" + item.linkEdital + "' target='_blank' rel='noopener'>Ver edital no PNCP</a></div>";
+        }).join("");
+    } catch (erro) {
+      areaResultados.innerHTML = "<p>Erro na busca: " + erro.message + "</p>";
+    }
+  });
 </script>
 </body>
 </html>
+
