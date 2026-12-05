@@ -151,7 +151,14 @@ export default async function handler(req, res) {
           AVISO_MEI,
       };
     }
-    const atividade = ATIVIDADES_MEI.find((a) => objeto.includes(a.chave));
+    const atividade = ATIVIDADES_MEI.find((a) => {
+      // Palavra/frase inteira, não parte de outra palavra: "alimentação
+      // automática de documentos" (scanner) não é alimentação.
+      const re = new RegExp(`\\b${a.chave.replace(/ /g, "\\s+")}\\b`);
+      if (!re.test(objeto)) return false;
+      if (a.chave === "alimentacao" && objeto.includes("alimentacao automatica")) return false;
+      return true;
+    });
     const exigencia = SINAIS_EXIGENCIA.find((s) => objeto.includes(s));
     if (exigencia) {
       return {
