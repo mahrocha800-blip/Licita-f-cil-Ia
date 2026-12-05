@@ -48,6 +48,19 @@
     .plano.destaque { border-color: #087e69; }
     .plano .preco { font-size: 26px; font-weight: bold; color: #102b46; margin: 8px 0; }
     .plano ul { text-align: left; padding-left: 20px; }
+    .conta-barra { background: #0a1f33; color: #fff; padding: 10px 16px; text-align: center; font-size: 14px; }
+    .conta-barra .selo-plano { display: inline-block; background: #087e69; color: #fff; font-weight: bold; border-radius: 20px; padding: 2px 10px; margin: 0 6px; }
+    .conta-barra button { margin: 4px 4px 0; padding: 8px 14px; font-size: 14px; }
+    .conta-barra a { color: #7ee0c3; font-weight: bold; }
+    input[type="email"], input[type="password"] {
+      width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; background: #fff;
+    }
+    .trava { margin-top: 18px; padding: 14px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; line-height: 1.6; }
+    .trava button { margin-top: 10px; }
+    .abas-conta button { background: #102b46; }
+    .abas-conta button.ativa { background: #087e69; }
+    .plano.atual { border-color: #087e69; box-shadow: 0 0 0 2px #087e69 inset; }
+    .etiqueta-atual { display: inline-block; background: #087e69; color: #fff; font-size: 12px; font-weight: bold; border-radius: 20px; padding: 3px 10px; }
     .resultado-sim { background: #eef5fb; border-radius: 10px; padding: 16px; margin-top: 16px; font-size: 17px; }
     .resultado-sim .verde { color: #087e69; font-weight: bold; }
     .resultado-sim .vermelho { color: #b91c1c; font-weight: bold; }
@@ -67,7 +80,9 @@
     <a href="#checklist">Documentos</a>
     <a href="#simulador">Simulador</a>
     <a href="#planos">Planos</a>
+    <a href="#conta">Minha conta</a>
   </nav>
+  <div class="conta-barra" id="conta-barra">Carregando sua conta...</div>
 
   <main>
     <section class="painel" id="chat">
@@ -78,6 +93,7 @@
         <textarea id="pergunta" placeholder="Ex.: Quais documentos preciso para participar de um pregão eletrônico?" required></textarea>
         <button type="submit">Enviar pergunta</button>
       </form>
+      <p id="contador-chat" style="font-size:13px;color:#64748b"></p>
       <div class="aviso" id="resposta"><strong>Assistente pronto.</strong>
 Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</div>
     </section>
@@ -179,41 +195,73 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       <div id="lista-acompanhadas"><p>Nenhuma licitação acompanhada ainda.</p></div>
     </section>
 
+    <section class="painel" id="conta">
+      <h2>👤 Minha conta</h2>
+      <p>Cadastre-se ou entre para acompanhar seu plano. Todo cadastro novo começa no plano <strong>Gratuito</strong>.</p>
+      <p style="font-size:13px;color:#64748b">⚠️ Nesta versão, a conta fica salva <strong>neste navegador</strong> (cadastro e login locais). A autenticação real no servidor ainda não existe — ela será implementada antes de ativar os pagamentos. Se trocar de aparelho ou limpar os dados do navegador, a conta local se perde.</p>
+      <div id="area-logada" style="display:none"></div>
+      <div id="area-auth">
+        <div class="abas-conta">
+          <button type="button" id="aba-cadastro" class="ativa">Criar conta</button>
+          <button type="button" id="aba-login">Entrar</button>
+        </div>
+        <form id="form-cadastro">
+          <label for="cad-nome">Seu nome</label>
+          <input type="text" id="cad-nome" placeholder="Ex.: Maria Rocha" required>
+          <label for="cad-email">E-mail</label>
+          <input type="email" id="cad-email" placeholder="voce@email.com" required>
+          <label for="cad-senha">Senha (mínimo 6 caracteres)</label>
+          <input type="password" id="cad-senha" minlength="6" required>
+          <button type="submit">Criar minha conta grátis</button>
+        </form>
+        <form id="form-login" style="display:none">
+          <label for="login-email">E-mail</label>
+          <input type="email" id="login-email" placeholder="voce@email.com" required>
+          <label for="login-senha">Senha</label>
+          <input type="password" id="login-senha" required>
+          <button type="submit">Entrar</button>
+        </form>
+        <p id="msg-conta" style="font-weight:bold"></p>
+      </div>
+    </section>
+
     <section class="painel" id="planos">
       <h2>⭐ Planos e assinatura</h2>
       <p><strong>A assinatura ainda não está ativa.</strong> Os planos abaixo são a prévia do que vem por aí — o pagamento será liberado em breve. Deixe seu interesse: quando a assinatura abrir, avisaremos.</p>
       <div class="planos">
-        <div class="plano">
+        <div class="plano" id="plano-gratuito">
           <h3>Gratuito</h3>
           <div class="preco">R$ 0</div>
           <ul>
-            <li>Assistente de IA (perguntas básicas)</li>
-            <li>Busca de oportunidades no PNCP</li>
+            <li>Assistente de IA: 5 perguntas por dia</li>
+            <li>Busca no PNCP: 10 oportunidades por busca</li>
             <li>Checklist de documentos</li>
+            <li>Simulador de custos e margem</li>
           </ul>
-          <button type="button" class="secundario" onclick="alert('Plano Gratuito: você já pode usar as funções gratuitas do site agora mesmo.')">Usar grátis</button>
+          <button type="button" class="secundario" data-plano-btn="gratuito">Usar grátis</button>
         </div>
-        <div class="plano destaque">
+        <div class="plano destaque" id="plano-pro">
           <h3>Pro</h3>
           <div class="preco">R$ 19,90/mês</div>
           <ul>
             <li>Tudo do Gratuito</li>
+            <li>Assistente de IA ilimitado</li>
+            <li>Busca no PNCP completa</li>
             <li>Análise inteligente de editais com IA</li>
             <li>Alertas de prazos</li>
-            <li>Simulador de custos e margem</li>
             <li>Histórico de licitações acompanhadas</li>
           </ul>
-          <button type="button" onclick="alert('Plano Pro (R$ 19,90/mês): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado.')">Quero o Pro em breve</button>
+          <button type="button" data-plano-btn="pro">Quero o Pro</button>
         </div>
-        <div class="plano">
+        <div class="plano" id="plano-premium">
           <h3>Premium</h3>
           <div class="preco">R$ 49,90/mês</div>
           <ul>
             <li>Tudo do Pro</li>
-            <li>Busca automática de oportunidades compatíveis com o seu negócio</li>
+            <li>Busca automática de oportunidades compatíveis <em>(em breve — ainda não funciona)</em></li>
             <li>Prioridade no suporte</li>
           </ul>
-          <button type="button" onclick="alert('Plano Premium (R$ 49,90/mês): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado.')">Quero o Premium em breve</button>
+          <button type="button" data-plano-btn="premium">Quero o Premium</button>
         </div>
       </div>
       <p style="font-size:13px;color:#64748b">Preços sugeridos e editáveis. Não pedimos dados de cartão: não há cobrança real nesta versão.</p>
@@ -238,15 +286,197 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     return new Date(iso).toLocaleDateString("pt-BR");
   }
 
+  // ============================================================
+  // CONTA E PLANOS — AUTENTICAÇÃO LOCAL (navegador) nesta etapa.
+  // Não há backend de autenticação nem cobrança real aqui.
+  // A conta (nome, e-mail e hash da senha) e o plano ficam
+  // salvos no localStorage deste navegador. Antes de ativar
+  // pagamentos, a autenticação deve migrar para o servidor
+  // (ex.: Supabase, já citado no README), com travas aplicadas
+  // também nas APIs. Auditoria final deve verificar isso.
+  // ============================================================
+  var PLANOS = {
+    gratuito: { nome: "Gratuito", preco: "R$ 0", chatLimite: 5, buscaLimite: 10, analise: false, alertas: false, acompanhar: false },
+    pro: { nome: "Pro", preco: "R$ 19,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true },
+    premium: { nome: "Premium", preco: "R$ 49,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true }
+  };
+  function lerJSON(chave, padrao) {
+    try { return JSON.parse(localStorage.getItem(chave) || JSON.stringify(padrao)); }
+    catch (e) { return padrao; }
+  }
+  function gravarJSON(chave, valor) { localStorage.setItem(chave, JSON.stringify(valor)); }
+  function lerUsuarios() { return lerJSON("licita_usuarios", {}); }
+  function lerSessao() { return localStorage.getItem("licita_sessao") || ""; }
+  function usuarioAtual() {
+    var email = lerSessao();
+    if (!email) return null;
+    var u = lerUsuarios()[email.toLowerCase()];
+    return u || null;
+  }
+  function planoAtual() {
+    var u = usuarioAtual();
+    return (u && PLANOS[u.plano]) ? u.plano : "gratuito";
+  }
+  function pode(recurso) {
+    var p = PLANOS[planoAtual()];
+    if (recurso === "analise") return p.analise;
+    if (recurso === "alertas") return p.alertas;
+    if (recurso === "acompanhar") return p.acompanhar;
+    return false;
+  }
+  async function hashSenha(senha) {
+    try {
+      var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("licita-facil:" + senha));
+      return Array.from(new Uint8Array(buf)).map(function(b) { return b.toString(16).padStart(2, "0"); }).join("");
+    } catch (e) {
+      var h = 0; for (var i = 0; i < senha.length; i++) { h = ((h << 5) - h + senha.charCodeAt(i)) | 0; }
+      return "simples-" + h;
+    }
+  }
+  function pedirUpgrade(plano) {
+    var p = PLANOS[plano];
+    alert("Plano " + p.nome + " (" + p.preco + "): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado e nenhum dado de cartão foi pedido." +
+      (usuarioAtual() ? "" : "\n\nCrie sua conta gratuita primeiro, na seção Minha conta."));
+  }
+  function travaHTML(recurso, planoNecessario) {
+    var p = PLANOS[planoNecessario];
+    return "<div class='trava'><strong>🔒 Função do plano " + p.nome + " (" + p.preco + ").</strong><br>" +
+      "O " + recurso + " está disponível a partir do plano " + p.nome + ". " +
+      "A assinatura ainda não está ativa e será liberada em breve — nenhum pagamento foi cobrado.<br>" +
+      "<button type='button' onclick=\"pedirUpgrade('" + planoNecessario + "')\">Quero o " + p.nome + " em breve</button></div>";
+  }
+  function renderConta() {
+    var barra = document.getElementById("conta-barra");
+    var u = usuarioAtual();
+    var plano = planoAtual();
+    if (u) {
+      barra.innerHTML = "Olá, <strong>" + escapar(u.nome) + "</strong> · Você está no plano <span class='selo-plano'>" + PLANOS[plano].nome + "</span>" +
+        (plano === "gratuito" ? "<button type='button' onclick=\"pedirUpgrade('pro')\">Fazer upgrade</button>" : "") +
+        " <button type='button' class='secundario' id='btn-sair'>Sair</button>";
+      document.getElementById("btn-sair").addEventListener("click", function() {
+        localStorage.removeItem("licita_sessao");
+        renderConta(); renderAcompanhadas(); atualizarContadorChat();
+      });
+      document.getElementById("area-logada").style.display = "block";
+      document.getElementById("area-logada").innerHTML =
+        "<p>Você está logado como <strong>" + escapar(u.email) + "</strong> no plano <strong>" + PLANOS[plano].nome + " (" + PLANOS[plano].preco + ")</strong>.</p>" +
+        (plano === "gratuito" ? "<p>Com o Gratuito você tem: chat com IA (5 perguntas por dia), busca no PNCP (10 por busca), checklist e simulador.</p><button type='button' onclick=\"pedirUpgrade('pro')\">Quero o Pro em breve</button>" : "<p>Seu plano inclui todas as funções liberadas abaixo.</p>");
+      document.getElementById("area-auth").style.display = "none";
+    } else {
+      barra.innerHTML = "Você está no plano <span class='selo-plano'>Gratuito</span> (sem login) · <a href='#conta'>Criar conta grátis</a> ou <a href='#conta'>Entrar</a>";
+      document.getElementById("area-logada").style.display = "none";
+      document.getElementById("area-auth").style.display = "block";
+    }
+    ["gratuito", "pro", "premium"].forEach(function(p) {
+      var card = document.getElementById("plano-" + p);
+      if (!card) return;
+      card.classList.toggle("atual", plano === p);
+      var btn = card.querySelector("[data-plano-btn]");
+      if (btn) {
+        if (plano === p) {
+          btn.textContent = "✓ Seu plano atual";
+          btn.disabled = true;
+        } else {
+          btn.disabled = false;
+          btn.textContent = p === "gratuito" ? "Usar grátis" : "Quero o " + PLANOS[p].nome;
+        }
+      }
+    });
+    atualizarContadorChat();
+  }
+  document.querySelectorAll("[data-plano-btn]").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var p = btn.getAttribute("data-plano-btn");
+      if (p === "gratuito") {
+        if (usuarioAtual()) { alert("Você já está no plano Gratuito e pode usar as funções gratuitas do site agora mesmo."); }
+        else { document.getElementById("conta").scrollIntoView({ behavior: "smooth" }); }
+      } else {
+        pedirUpgrade(p);
+      }
+    });
+  });
+  // Abas cadastro/login
+  var abaCad = document.getElementById("aba-cadastro");
+  var abaLogin = document.getElementById("aba-login");
+  abaCad.addEventListener("click", function() {
+    abaCad.classList.add("ativa"); abaLogin.classList.remove("ativa");
+    document.getElementById("form-cadastro").style.display = "block";
+    document.getElementById("form-login").style.display = "none";
+  });
+  abaLogin.addEventListener("click", function() {
+    abaLogin.classList.add("ativa"); abaCad.classList.remove("ativa");
+    document.getElementById("form-login").style.display = "block";
+    document.getElementById("form-cadastro").style.display = "none";
+  });
+  var msgConta = document.getElementById("msg-conta");
+  document.getElementById("form-cadastro").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    var nome = document.getElementById("cad-nome").value.trim();
+    var email = document.getElementById("cad-email").value.trim().toLowerCase();
+    var senha = document.getElementById("cad-senha").value;
+    if (nome.length < 2) { msgConta.textContent = "Informe seu nome."; return; }
+    if (senha.length < 6) { msgConta.textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
+    var usuarios = lerUsuarios();
+    if (usuarios[email]) { msgConta.textContent = "Já existe uma conta com esse e-mail neste navegador. Use Entrar."; return; }
+    usuarios[email] = { nome: nome, email: email, hash: await hashSenha(senha), plano: "gratuito", criadoEm: new Date().toISOString() };
+    gravarJSON("licita_usuarios", usuarios);
+    localStorage.setItem("licita_sessao", email);
+    msgConta.textContent = "";
+    renderConta(); renderAcompanhadas();
+    alert("Conta criada! Você começou no plano Gratuito.");
+  });
+  document.getElementById("form-login").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    var email = document.getElementById("login-email").value.trim().toLowerCase();
+    var senha = document.getElementById("login-senha").value;
+    var u = lerUsuarios()[email];
+    if (!u || (await hashSenha(senha)) !== u.hash) {
+      msgConta.textContent = "E-mail ou senha incorretos para a conta salva neste navegador.";
+      return;
+    }
+    localStorage.setItem("licita_sessao", email);
+    msgConta.textContent = "";
+    renderConta(); renderAcompanhadas();
+  });
+
+  // ---- Contador de perguntas do chat (plano Gratuito: 5 por dia) ----
+  function hojeISO() { return new Date().toISOString().slice(0, 10); }
+  function lerUsoChat() {
+    var uso = lerJSON("licita_chat_uso", { data: hojeISO(), perguntas: 0 });
+    if (uso.data !== hojeISO()) uso = { data: hojeISO(), perguntas: 0 };
+    return uso;
+  }
+  function atualizarContadorChat() {
+    var el = document.getElementById("contador-chat");
+    if (!el) return;
+    var p = PLANOS[planoAtual()];
+    if (p.chatLimite === Infinity) {
+      el.textContent = "Plano " + p.nome + ": perguntas ilimitadas.";
+    } else {
+      var uso = lerUsoChat();
+      var restam = Math.max(0, p.chatLimite - uso.perguntas);
+      el.textContent = "Plano Gratuito: você já fez " + uso.perguntas + " de " + p.chatLimite + " perguntas hoje (" + restam + " restante(s)). O limite renova amanhã.";
+    }
+  }
+
   // ---- Assistente (chat) ----
   const formulario = document.getElementById("formulario");
   const campoPergunta = document.getElementById("pergunta");
   const areaResposta = document.getElementById("resposta");
   const botao = formulario.querySelector("button");
+  renderConta();
   formulario.addEventListener("submit", async function(event) {
     event.preventDefault();
     const pergunta = campoPergunta.value.trim();
     if (!pergunta) return;
+    // Limite do plano Gratuito: 5 perguntas por dia (aplicado de verdade).
+    var planoChat = PLANOS[planoAtual()];
+    var usoChat = lerUsoChat();
+    if (usoChat.perguntas >= planoChat.chatLimite) {
+      areaResposta.innerHTML = "<strong>Você atingiu o limite do plano Gratuito: 5 perguntas por dia.</strong><br>" +
+        "O limite renova amanhã. O plano Pro tem perguntas ilimitadas — a assinatura será liberada em breve, sem cobrança nesta versão.";
+      return;
+    }
     botao.disabled = true;
     botao.textContent = "Consultando...";
     areaResposta.textContent = "Preparando sua resposta...";
@@ -258,6 +488,9 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       });
       const dados = await resposta.json();
       if (!resposta.ok) throw new Error(dados.error || "Falha na consulta.");
+      usoChat.perguntas += 1;
+      gravarJSON("licita_chat_uso", usoChat);
+      atualizarContadorChat();
       areaResposta.textContent = dados.resposta;
     } catch (erro) {
       areaResposta.textContent = "Erro ao consultar a IA: " + erro.message;
@@ -279,6 +512,12 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   function renderAcompanhadas() {
     const lista = lerAcompanhadas();
     const area = document.getElementById("lista-acompanhadas");
+    // Histórico de acompanhadas é função do plano Pro: trava para o Gratuito.
+    if (!pode("acompanhar")) {
+      area.innerHTML = travaHTML("histórico de licitações acompanhadas", "pro") +
+        (lista.length ? "<p style='font-size:13px;color:#64748b'>Você já tem " + lista.length + " licitação(ões) salva(s) neste navegador — elas reaparecem ao assinar o Pro.</p>" : "");
+      return;
+    }
     if (!lista.length) {
       area.innerHTML = "<p>Nenhuma licitação acompanhada ainda.</p>";
       return;
@@ -320,7 +559,10 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       const resposta = await fetch("/api/pncp?" + params.toString());
       const dados = await resposta.json();
       if (!resposta.ok) throw new Error(dados.error || "Falha na busca.");
-      ultimasOportunidades = dados.itens || [];
+      // Limite do plano: Gratuito vê 10 oportunidades por busca; Pro/Premium veem a busca completa.
+      var limiteBusca = PLANOS[planoAtual()].buscaLimite;
+      var itensCompletos = dados.itens || [];
+      ultimasOportunidades = itensCompletos.slice(0, limiteBusca);
       renderPrazos(ultimasOportunidades);
       if (!ultimasOportunidades.length) {
         areaResultados.innerHTML = "<p>Nenhuma oportunidade aberta encontrada com esses filtros." + (dados.avisoBusca ? " " + escapar(dados.avisoBusca) : "") + "</p><p>Tente outra palavra, outra modalidade ou outro estado, ou consulte o portal oficial do PNCP.</p>";
@@ -329,9 +571,12 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       const acompanhadas = lerAcompanhadas();
       const comFiltro = palavra || municipio;
       const totalExibir = comFiltro ? (dados.totalFiltrado != null ? dados.totalFiltrado : ultimasOportunidades.length) : dados.total;
+      const notaLimite = planoAtual() === "gratuito" && itensCompletos.length > limiteBusca
+        ? " — mostrando " + ultimasOportunidades.length + " de " + itensCompletos.length + " nesta página (plano Gratuito: 10 por busca; o Pro mostra a busca completa)"
+        : "";
       const tituloTotal = comFiltro
-        ? "<strong>" + totalExibir + " oportunidade(s) encontrada(s) com esses filtros</strong>"
-        : "<strong>" + totalExibir + " oportunidade(s) aberta(s) no total</strong>";
+        ? "<strong>" + totalExibir + " oportunidade(s) encontrada(s) com esses filtros</strong>" + notaLimite
+        : "<strong>" + totalExibir + " oportunidade(s) aberta(s) no total</strong>" + notaLimite;
       const avisoHtml = dados.avisoBusca ? "<p style='font-size:13px;color:#64748b'>" + escapar(dados.avisoBusca) + "</p>" : "";
       areaResultados.innerHTML =
         "<p>" + tituloTotal + " — Fonte: " + escapar(dados.fonte) + "</p>" + avisoHtml +
@@ -355,6 +600,12 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       areaResultados.querySelectorAll("[data-acompanhar]").forEach(function(el) {
         el.addEventListener("click", function(e) {
           e.preventDefault();
+          // Acompanhar é função do plano Pro: trava para o Gratuito.
+          if (!pode("acompanhar")) {
+            document.getElementById("lista-acompanhadas").innerHTML = travaHTML("histórico de licitações acompanhadas", "pro");
+            document.getElementById("acompanhadas").scrollIntoView({ behavior: "smooth" });
+            return;
+          }
           const item = ultimasOportunidades[Number(el.getAttribute("data-acompanhar"))];
           const lista = lerAcompanhadas();
           if (!lista.some(function(a) { return a.numeroControle === item.numeroControle; })) {
@@ -371,6 +622,11 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
 
   function renderPrazos(itens) {
     const area = document.getElementById("lista-prazos");
+    // Alertas de prazos são função do plano Pro: trava para o Gratuito.
+    if (!pode("alertas")) {
+      area.innerHTML = travaHTML("alertas de prazos", "pro");
+      return;
+    }
     const comPrazo = itens.filter(function(i) { return i.encerramentoProposta; })
       .sort(function(a, b) { return new Date(a.encerramentoProposta) - new Date(b.encerramentoProposta); });
     if (!comPrazo.length) {
@@ -392,6 +648,12 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   formAnalise.addEventListener("submit", async function(event) {
     event.preventDefault();
     const texto = document.getElementById("texto-edital").value.trim();
+    // Análise de edital é função do plano Pro: trava para o Gratuito.
+    if (!pode("analise")) {
+      areaAnalise.style.display = "block";
+      areaAnalise.innerHTML = travaHTML("análise inteligente de editais com IA", "pro");
+      return;
+    }
     if (texto.length < 100) {
       areaAnalise.style.display = "block";
       areaAnalise.textContent = "Cole um trecho maior do edital (pelo menos 100 caracteres) para analisar.";
@@ -488,4 +750,5 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   </script>
 </body>
 </html>
+
 
