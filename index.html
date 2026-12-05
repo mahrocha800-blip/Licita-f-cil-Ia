@@ -64,6 +64,19 @@
     .resultado-sim { background: #eef5fb; border-radius: 10px; padding: 16px; margin-top: 16px; font-size: 17px; }
     .resultado-sim .verde { color: #087e69; font-weight: bold; }
     .resultado-sim .vermelho { color: #b91c1c; font-weight: bold; }
+    /* Correções de layout no celular (2026-12-05): o nav fixo escondia
+       o título da seção ao tocar no menu, e os campos do filtro de
+       oportunidades ficavam em 2 colunas estreitas. */
+    section[id] { scroll-margin-top: 70px; }
+    @media (max-width: 600px) {
+      header { padding: 18px 14px 14px; }
+      header h1 { font-size: 24px; }
+      nav { padding: 8px 10px; }
+      nav a { margin: 0 7px; font-size: 13px; }
+      section[id] { scroll-margin-top: 120px; }
+      .linha { flex-direction: column; gap: 0; }
+      .linha > div { flex: none; width: 100%; min-width: 0; }
+    }
     footer { text-align: center; padding: 24px 16px; color: #64748b; font-size: 13px; }
     footer a { color: #087e69; }
   </style>
