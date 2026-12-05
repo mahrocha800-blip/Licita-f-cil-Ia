@@ -34,7 +34,7 @@ Português brasileiro.
 - Checklist de documentos de habilitação (salvo no navegador).
 - Simulador de custos e margem de lucro.
 - Histórico de licitações acompanhadas (salvo no navegador).
-- Planos de assinatura (Gratuito, Pro R$ 19,90/mês e Premium R$ 49,90/mês — valores sugeridos; o pagamento ainda não está ativo).
+- Planos de assinatura (Gratuito, Pro R$ 19,90/mês e Premium R$ 39,90/mês — valores sugeridos; o pagamento ainda não está ativo).
 
 O site usa apenas fontes oficiais (PNCP e Compras.gov.br) para as oportunidades e nunca inventa licitações, editais ou prazos.
 
@@ -43,7 +43,7 @@ O site usa apenas fontes oficiais (PNCP e Compras.gov.br) para as oportunidades 
 - Cadastro e login no site com **Supabase Auth** (e-mail/senha verificados no servidor; confirmação por e-mail ativada — o usuário confirma o e-mail e depois entra). Todo usuário novo começa no plano Gratuito (registro na tabela `public.assinaturas`).
 - Gratuito (R$ 0): chat com IA (5 perguntas por dia), busca no PNCP (10 oportunidades por busca), checklist de documentos e simulador.
 - Pro (R$ 19,90/mês): chat ilimitado, busca no PNCP completa, análise de edital com IA, alertas de prazos e histórico de acompanhadas.
-- Premium (R$ 49,90/mês): tudo do Pro + busca automática de oportunidades compatíveis (**em breve** — ainda não funciona) e prioridade no suporte.
+- Premium (R$ 39,90/mês): tudo do Pro + busca automática de oportunidades compatíveis (**em breve** — ainda não funciona) e prioridade no suporte.
 - **O plano é lido do banco pelo servidor:** `POST /api/sessao` verifica o JWT do Supabase (assinatura ES256 no JWKS do projeto) e lê o plano na tabela `assinaturas` antes de emitir o token de sessão (HMAC v2). O navegador não declara mais o plano — tokens v1 (plano declarado) são recusados. Se a leitura do plano falhar (ex.: política RLS), o plano cai para "gratuito" (seguro por padrão).
 - Projeto Supabase: `licita-facil-ia` (Free, São Paulo), URL `https://ldgmirpnmsnezuepnibw.supabase.co`. A chave **anon** é pública por projeto e vai no frontend; a chave **service_role nunca** deve ser usada no site nem guardada no repositório.
 

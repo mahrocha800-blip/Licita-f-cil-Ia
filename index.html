@@ -255,7 +255,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
         </div>
         <div class="plano" id="plano-premium">
           <h3>Premium</h3>
-          <div class="preco">R$ 49,90/mês</div>
+          <div class="preco">R$ 39,90/mês</div>
           <ul>
             <li>Tudo do Pro</li>
             <li>Busca automática de oportunidades compatíveis <em>(em breve — ainda não funciona)</em></li>
@@ -365,7 +365,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   var PLANOS = {
     gratuito: { nome: "Gratuito", preco: "R$ 0", chatLimite: 5, buscaLimite: 10, analise: false, alertas: false, acompanhar: false },
     pro: { nome: "Pro", preco: "R$ 19,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true },
-    premium: { nome: "Premium", preco: "R$ 49,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true }
+    premium: { nome: "Premium", preco: "R$ 39,90/mês", chatLimite: Infinity, buscaLimite: 50, analise: true, alertas: true, acompanhar: true }
   };
   function lerJSON(chave, padrao) {
     try { return JSON.parse(localStorage.getItem(chave) || JSON.stringify(padrao)); }
