@@ -333,11 +333,17 @@ export async function fetchComRetry(
 // - A chave da Groq é lida de process.env.GROQ_API_KEY em
 //   tempo de execução (variável na Vercel). NUNCA escreva o
 //   valor de nenhuma chave no código.
-// - Modelo Groq: llama-3.3-70b-versatile (plano gratuito,
+// - Modelo Groq: openai/gpt-oss-120b primeiro e
+//   openai/gpt-oss-20b como segunda opção (plano gratuito,
 //   endpoint OpenAI-compatível da Groq).
 // ------------------------------------------------------------
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODELO = "llama-3.3-70b-versatile";
+// Modelos Groq no plano gratuito (Developer) em 2026-12-05:
+// "openai/gpt-oss-120b" primeiro e "openai/gpt-oss-20b" como
+// segunda opção se o primeiro falhar. O modelo
+// "llama-3.3-70b-versatile" passou a ser só Enterprise e
+// devolve 404 no plano gratuito — não usar.
+const GROQ_MODELOS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const GEMINI_MODELO = "gemini-flash-latest";
 
 function extrairTextoGemini(dados) {
@@ -388,42 +394,49 @@ async function chamarGemini(apiKey, instrucaoSistema, promptUsuario) {
   }
 }
 
-// Uma chamada à Groq (reserva). Devolve { ok, texto } ou
-// { ok: false, status, semChave }.
+// Uma chamada à Groq (reserva). Tenta os modelos gratuitos em
+// ordem e devolve { ok, texto } ou { ok: false, status, semChave }.
 async function chamarGroq(instrucaoSistema, promptUsuario) {
   const chave = process.env.GROQ_API_KEY;
   if (!chave) return { ok: false, semChave: true };
-  try {
-    const resposta = await fetchComRetry(
-      GROQ_URL,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + chave,
+  let ultimoStatus = 0;
+  for (const modelo of GROQ_MODELOS) {
+    try {
+      const resposta = await fetchComRetry(
+        GROQ_URL,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + chave,
+          },
+          body: JSON.stringify({
+            model: modelo,
+            messages: [
+              { role: "system", content: instrucaoSistema },
+              { role: "user", content: promptUsuario },
+            ],
+            temperature: 0.3,
+            max_tokens: 2048,
+          }),
         },
-        body: JSON.stringify({
-          model: GROQ_MODELO,
-          messages: [
-            { role: "system", content: instrucaoSistema },
-            { role: "user", content: promptUsuario },
-          ],
-          temperature: 0.3,
-          max_tokens: 2048,
-        }),
-      },
-      { tentativas: 2, atrasoInicialMs: 1000, timeoutMs: 20000, statusRepetiveis: [502, 503, 504] }
-    );
-    if (!resposta.ok) {
-      return { ok: false, status: resposta.status };
+        { tentativas: 2, atrasoInicialMs: 1000, timeoutMs: 20000, statusRepetiveis: [502, 503, 504] }
+      );
+      if (!resposta.ok) {
+        ultimoStatus = resposta.status;
+        // Modelo indisponível (404): tenta o próximo da lista.
+        if (resposta.status === 404) continue;
+        return { ok: false, status: resposta.status };
+      }
+      const dados = await resposta.json();
+      const texto = (dados.choices?.[0]?.message?.content || "").trim();
+      if (!texto) return { ok: false, status: 502 };
+      return { ok: true, texto };
+    } catch {
+      ultimoStatus = 0;
     }
-    const dados = await resposta.json();
-    const texto = (dados.choices?.[0]?.message?.content || "").trim();
-    if (!texto) return { ok: false, status: 502 };
-    return { ok: true, texto };
-  } catch {
-    return { ok: false, status: 0 };
   }
+  return { ok: false, status: ultimoStatus };
 }
 
 // Gera texto com a IA: tenta a Gemini primeiro; se ela falhar
@@ -452,8 +465,7 @@ export async function gerarTextoIA({ instrucaoSistema, promptUsuario }) {
     return {
       erro: "sem-chave-reserva",
       cotaEsgotada: cotaGeminiEsgotada,
-      groqStatus: "sem-chave",
     };
   }
-  return { erro: "groq", cotaEsgotada: cotaGeminiEsgotada, groqStatus: q.status };
+  return { erro: "groq", cotaEsgotada: cotaGeminiEsgotada };
 }

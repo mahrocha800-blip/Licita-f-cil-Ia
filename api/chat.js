@@ -106,12 +106,10 @@ export default async function handler(req, res) {
         return res.status(502).json({
           error:
             "O limite diário da inteligência artificial foi atingido. Tente novamente mais tarde — a cota renova todos os dias.",
-          debug: { erro: resultado.erro, groqStatus: resultado.groqStatus },
         });
       }
       return res.status(502).json({
         error: "Não foi possível consultar a inteligência artificial.",
-        debug: { erro: resultado.erro, groqStatus: resultado.groqStatus },
       });
     }
 
