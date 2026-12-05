@@ -4,27 +4,140 @@
 // módulo importado por api/chat.js, api/analise.js, api/pncp.js
 // e api/sessao.js.
 //
-// O QUE ISTO FAZ (correção pós-auditoria final, 2026-12-05):
-// 1. Token de sessão assinado (HMAC) — o site pede um token em
-//    /api/sessao após o login e o envia nas chamadas às APIs.
+// O QUE ISTO FAZ:
+// 1. Token de sessão assinado (HMAC, v2) — o site pede um token
+//    em /api/sessao após o login e o envia nas chamadas às APIs.
 //    O servidor verifica a assinatura e o plano ANTES de gastar
 //    cota da Gemini ou do PNCP.
-// 2. Limite de uso (rate limiting) por IP e por dia, em memória.
-// 3. fetch com retry e backoff exponencial (PNCP e Gemini).
+// 2. Verificação do login com Supabase Auth (desde 2026-12-05):
+//    /api/sessao só emite token para quem apresenta um JWT do
+//    Supabase válido (assinatura ES256 conferida no JWKS do
+//    projeto) e lê o plano do usuário na tabela
+//    public.assinaturas. O plano NÃO é mais declarado pelo
+//    navegador. Tokens v1 (plano declarado) são recusados.
+// 3. Limite de uso (rate limiting) por IP e por dia, em memória.
+// 4. fetch com retry e backoff exponencial (PNCP e Gemini).
 //
 // LIMITAÇÃO HONESTA — leia antes de vender:
-// O plano dentro do token é DECLARADO pelo navegador (a conta
-// hoje é local, sem banco de dados no servidor). Qualquer pessoa
-// que chame /api/sessao com plano="pro" recebe um token Pro.
-// O que esta camada FECHA de verdade: chamadas sem token e sem
-// limite, e o esgotamento da cota da Gemini por loops. O que
-// ela NÃO fecha: alguém forjar o plano Pro. Para fechar isso
-// é preciso autenticação real no servidor (Supabase): o
-// servidor passa a verificar e-mail/senha e o plano PAGO no
-// banco, e só então emite o token. Veja o README, seção
-// "O que falta para ativar pagamentos".
+// - A leitura do plano depende da política RLS da tabela
+//   assinaturas permitir a leitura da própria linha pelo usuário
+//   autenticado. Se a leitura falhar, o plano cai para
+//   "gratuito" (seguro: ninguém ganha Pro por engano) e o
+//   problema é registrado no README.
+// - Os limites são em memória por instância do servidor.
 // ============================================================
 import crypto from "node:crypto";
+
+// ---- Supabase (projeto licita-facil-ia) ----
+// A URL e a chave ANON são públicas por projeto do Supabase:
+// a chave anon vai no frontend de qualquer jeito e só permite
+// o que as políticas RLS deixam. A chave service_role NUNCA
+// deve aparecer aqui. Variáveis de ambiente (Vercel) têm
+// prioridade sobre os valores abaixo.
+export const SUPABASE_URL =
+  process.env.SUPABASE_URL ||
+  "https://ldgmirpnmsnezuepnibw.supabase.co";
+export const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY ||
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxkZ21pcnBubXNuZXp1ZXBuaWJ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NjcyMDMsImV4cCI6MjExMjA0MzIwM30.8WJeYc0qMYQZ0qKQ6z8JINqEPiAqZa8jYWZSDkssIwM";
+
+const PLANOS_VALIDOS = ["gratuito", "pro", "premium"];
+
+// Cache do JWKS do Supabase (chaves públicas ES256), 1 hora.
+let __jwks = { chaves: null, buscadoEm: 0 };
+
+async function buscarJwks() {
+  const agora = Date.now();
+  if (__jwks.chaves && agora - __jwks.buscadoEm < 3600 * 1000) {
+    return __jwks.chaves;
+  }
+  const r = await fetchComRetry(
+    SUPABASE_URL + "/auth/v1/.well-known/jwks.json",
+    { headers: { apikey: SUPABASE_ANON_KEY } },
+    { tentativas: 2, atrasoInicialMs: 500, timeoutMs: 8000 }
+  );
+  if (!r.ok) throw new Error("JWKS " + r.status);
+  const dados = await r.json();
+  __jwks = { chaves: dados.keys || [], buscadoEm: agora };
+  return __jwks.chaves;
+}
+
+function decodificarJwtParte(parte) {
+  return JSON.parse(Buffer.from(parte, "base64url").toString("utf8"));
+}
+
+// Verifica um access token do Supabase Auth de verdade:
+// assinatura ES256 no JWKS do projeto, emissor, audiência e
+// validade. Devolve { userId, email } ou null.
+export async function verificarTokenSupabase(accessToken) {
+  try {
+    if (typeof accessToken !== "string") return null;
+    const partes = accessToken.split(".");
+    if (partes.length !== 3) return null;
+    const cabecalho = decodificarJwtParte(partes[0]);
+    const carga = decodificarJwtParte(partes[1]);
+    if (cabecalho.alg !== "ES256" || !cabecalho.kid) return null;
+    if (carga.iss !== SUPABASE_URL + "/auth/v1") return null;
+    if (carga.aud !== "authenticated" || !carga.sub) return null;
+    if (typeof carga.exp !== "number" || Date.now() / 1000 > carga.exp) {
+      return null;
+    }
+    let chaves = await buscarJwks();
+    let jwk = chaves.find((k) => k.kid === cabecalho.kid);
+    if (!jwk) {
+      // Chave nova (rotação): busca o JWKS de novo uma vez.
+      __jwks = { chaves: null, buscadoEm: 0 };
+      chaves = await buscarJwks();
+      jwk = chaves.find((k) => k.kid === cabecalho.kid);
+    }
+    if (!jwk) return null;
+    const chavePublica = crypto.createPublicKey({ key: jwk, format: "jwk" });
+    const entradaAssinada = partes[0] + "." + partes[1];
+    const assinatura = Buffer.from(partes[2], "base64url");
+    const ok = crypto
+      .createVerify("SHA256")
+      .update(entradaAssinada)
+      .verify(chavePublica, assinatura);
+    if (!ok) return null;
+    return { userId: carga.sub, email: (carga.email || "").toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+// Lê o plano do usuário na tabela public.assinaturas, com o
+// próprio token dele (vale o que o RLS permitir). Devolve
+// { plano, leituraOk }. Se a leitura falhar, o plano é
+// "gratuito" — seguro: ninguém ganha Pro por engano.
+export async function buscarPlanoSupabase(userId, accessToken) {
+  try {
+    const url =
+      SUPABASE_URL +
+      "/rest/v1/assinaturas?user_id=eq." +
+      encodeURIComponent(userId) +
+      "&select=plano&limit=1";
+    const r = await fetchComRetry(
+      url,
+      {
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: "Bearer " + accessToken,
+          Accept: "application/json",
+        },
+      },
+      { tentativas: 2, atrasoInicialMs: 500, timeoutMs: 8000 }
+    );
+    if (!r.ok) return { plano: "gratuito", leituraOk: false };
+    const linhas = await r.json();
+    const plano = Array.isArray(linhas) && linhas[0]?.plano;
+    if (PLANOS_VALIDOS.includes(plano)) {
+      return { plano, leituraOk: true };
+    }
+    return { plano: "gratuito", leituraOk: true };
+  } catch {
+    return { plano: "gratuito", leituraOk: false };
+  }
+}
 
 // Segredo do servidor para assinar os tokens de sessão.
 // Recomendado: variável LICITA_SEGREDO_SESSAO na Vercel (valor
@@ -41,12 +154,17 @@ function segredoSessao() {
 }
 
 // Emite um token "carga.assinatura" (base64url), válido por 30 dias.
-export function emitirTokenSessao(email, plano) {
+// v2 (Supabase, 2026-12-05): o plano vem do banco, verificado no
+// servidor — tokens v1 (plano declarado pelo navegador) são
+// recusados em verificarTokenSessao.
+export function emitirTokenSessao(email, plano, userId) {
   const segredo = segredoSessao();
   if (!segredo) return null;
   const carga = {
+    v: 2,
     e: email,
     p: plano,
+    u: userId || null,
     exp: Date.now() + 30 * 24 * 3600 * 1000,
   };
   const cargaB64 = Buffer.from(JSON.stringify(carga)).toString("base64url");
@@ -57,7 +175,7 @@ export function emitirTokenSessao(email, plano) {
   return cargaB64 + "." + assinatura;
 }
 
-// Verifica a assinatura e a validade. Devolve { email, plano } ou null.
+// Verifica a assinatura e a validade. Devolve { email, plano, userId } ou null.
 export function verificarTokenSessao(token) {
   try {
     if (typeof token !== "string") return null;
@@ -76,11 +194,14 @@ export function verificarTokenSessao(token) {
     const carga = JSON.parse(
       Buffer.from(cargaB64, "base64url").toString("utf8")
     );
+    // v2 obrigatório: tokens v1 tinham o plano declarado pelo
+    // navegador e não valem mais.
+    if (carga.v !== 2) return null;
     if (!carga.e || !["gratuito", "pro", "premium"].includes(carga.p)) {
       return null;
     }
     if (Date.now() > carga.exp) return null;
-    return { email: carga.e, plano: carga.p };
+    return { email: carga.e, plano: carga.p, userId: carga.u || null };
   } catch {
     return null;
   }

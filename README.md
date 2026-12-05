@@ -38,13 +38,14 @@ Português brasileiro.
 
 O site usa apenas fontes oficiais (PNCP e Compras.gov.br) para as oportunidades e nunca inventa licitações, editais ou prazos.
 
-## Conta e limites dos planos (terceira correção)
+## Conta e limites dos planos (login real com Supabase, 2026-12-05)
 
-- Cadastro e login simples no site (nome, e-mail e senha). Todo usuário novo começa no plano Gratuito.
+- Cadastro e login no site com **Supabase Auth** (e-mail/senha verificados no servidor; confirmação por e-mail ativada — o usuário confirma o e-mail e depois entra). Todo usuário novo começa no plano Gratuito (registro na tabela `public.assinaturas`).
 - Gratuito (R$ 0): chat com IA (5 perguntas por dia), busca no PNCP (10 oportunidades por busca), checklist de documentos e simulador.
 - Pro (R$ 19,90/mês): chat ilimitado, busca no PNCP completa, análise de edital com IA, alertas de prazos e histórico de acompanhadas.
 - Premium (R$ 49,90/mês): tudo do Pro + busca automática de oportunidades compatíveis (**em breve** — ainda não funciona) e prioridade no suporte.
-- As travas são aplicadas no frontend. **Autenticação local (navegador) nesta etapa:** a conta fica salva no `localStorage` deste navegador (senha guardada como hash SHA-256). Não há autenticação real no servidor nem cobrança real — nenhum dado de cartão é pedido. Antes de ativar pagamentos, a autenticação deve migrar para o servidor (ex.: Supabase) e as travas devem ser aplicadas também nas APIs; isso será verificado na auditoria final de segurança.
+- **O plano é lido do banco pelo servidor:** `POST /api/sessao` verifica o JWT do Supabase (assinatura ES256 no JWKS do projeto) e lê o plano na tabela `assinaturas` antes de emitir o token de sessão (HMAC v2). O navegador não declara mais o plano — tokens v1 (plano declarado) são recusados. Se a leitura do plano falhar (ex.: política RLS), o plano cai para "gratuito" (seguro por padrão).
+- Projeto Supabase: `licita-facil-ia` (Free, São Paulo), URL `https://ldgmirpnmsnezuepnibw.supabase.co`. A chave **anon** é pública por projeto e vai no frontend; a chave **service_role nunca** deve ser usada no site nem guardada no repositório.
 
 ## Proteção das APIs no servidor (correção pós-auditoria final, 2026-12-05)
 
@@ -62,10 +63,11 @@ A auditoria final encontrou 3 problemas altos: travas só no frontend (as APIs r
 
 ### ⚠️ O que FALTA para ativar pagamentos (não pule esta parte)
 
-A camada acima fecha chamadas sem limite e sem sessão, mas **não prova que o plano foi pago**: o plano dentro do token ainda é declarado pelo navegador, porque não há banco de dados de usuários no servidor. Qualquer pessoa que chame `/api/sessao` com `plano: "pro"` recebe um token Pro. Para vender de verdade, falta:
+A autenticação agora é real no servidor (Supabase) e o plano é lido do banco. Antes de vender, ainda falta:
 
-1. **A Mah cria um projeto no Supabase** (supabase.com, plano gratuito): criar o projeto, ativar Authentication (login por e-mail/senha) e criar uma tabela de assinaturas com o plano de cada usuário.
-2. **A Mah me passa o URL do projeto e a chave anônima do Supabase** (ou conecta o Supabase aqui) — eu troco o `/api/sessao` para verificar e-mail/senha e o plano PAGO no banco antes de emitir o token, e o plano passa a ser lido do banco, não do navegador.
-3. **Opcional, recomendado:** criar a variável de ambiente `LICITA_SEGREDO_SESSAO` na Vercel (projeto licita-facil-ia, Production) com um valor aleatório longo, para o segredo do token não depender da chave da Gemini.
-4. Depois disso, nova auditoria de segurança e só então a integração do pagamento (Kiwify, Stripe ou Mercado Pago — a definir).
+1. **Confirmar as políticas RLS da tabela `assinaturas`** no Supabase: o usuário autenticado precisa ler a própria linha (para o servidor devolver o plano certo) e inserir a própria linha no cadastro (plano "gratuito"). Sem a política de leitura, todo mundo cai para "gratuito" — seguro, mas o Pro não funcionaria. Com a service_role NUNCA no site.
+2. **Teste de ponta a ponta com uma conta confirmada:** a confirmação por e-mail está ativada no Supabase, então o teste completo (cadastro → confirmar e-mail → login → token → análise Pro) precisa de uma conta com e-mail confirmado, ou de desligar a confirmação no painel do Supabase para testes. Até aqui foi testado: verificação de JWT (válido/forjado/expirado), leitura do plano, token v2 e recusa de token v1 — todos em teste local; e cadastro real (usuário de teste criado, e-mail de confirmação enviado, login bloqueado corretamente até confirmar).
+3. **Integração do pagamento** (Kiwify, Stripe ou Mercado Pago — a definir): quando o pagamento confirmar, o plano na tabela `assinaturas` passa a "pro"/"premium" e o servidor passa a emitir o token com o plano pago.
+4. **Opcional, recomendado:** criar a variável de ambiente `LICITA_SEGREDO_SESSAO` na Vercel (projeto licita-facil-ia, Production) com um valor aleatório longo, para o segredo do token não depender da chave da Gemini.
+5. Depois disso, **nova auditoria de segurança** e só então a ativação dos pagamentos.
 

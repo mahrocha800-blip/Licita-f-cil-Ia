@@ -1,19 +1,22 @@
-// POST /api/sessao — emite um token de sessão assinado.
-// Corpo: { email, plano } — plano em "gratuito" | "pro" | "premium".
+// POST /api/sessao — emite um token de sessão assinado (HMAC v2).
+// Corpo: { supabaseToken } — o access token do Supabase Auth do
+// usuário (obtido no login/cadastro do site).
+//
+// O servidor VERIFICA o JWT do Supabase de verdade (assinatura
+// ES256 no JWKS do projeto, emissor, audiência e validade) e lê
+// o plano do usuário na tabela public.assinaturas. O plano NÃO
+// é mais declarado pelo navegador: sem JWT válido, não há token;
+// com JWT válido, o plano é o que está no banco (ou "gratuito"
+// se não houver registro ou a leitura falhar por RLS).
 // O token é enviado pelo site nas chamadas a /api/chat,
 // /api/analise e /api/pncp (cabeçalho Authorization: Bearer).
-//
-// ATENÇÃO — limitação honesta: nesta versão o plano é DECLARADO
-// pelo navegador, porque a conta ainda é local (não há banco de
-// dados de usuários no servidor). O token impede chamadas sem
-// sessão e sem limite, e o servidor aplica quotas por IP, mas
-// NÃO prova que o plano foi pago. A prova do plano pago só vem
-// com autenticação real no servidor (Supabase) — veja o README.
 import {
   emitirTokenSessao,
   ipDoCliente,
   verificarLimite,
   responderLimite,
+  verificarTokenSupabase,
+  buscarPlanoSupabase,
 } from "./_lib.js";
 
 export const maxDuration = 10;
@@ -36,25 +39,30 @@ export default async function handler(req, res) {
     );
   }
 
-  const { email, plano } = req.body || {};
+  const { supabaseToken } = req.body || {};
 
-  if (
-    typeof email !== "string" ||
-    email.trim().length > 120 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-  ) {
-    return res.status(400).json({
-      error: "Informe um e-mail válido.",
+  if (typeof supabaseToken !== "string" || !supabaseToken.trim()) {
+    return res.status(401).json({
+      error: "Faça login no site para continuar.",
     });
   }
 
-  if (!["gratuito", "pro", "premium"].includes(plano)) {
-    return res.status(400).json({
-      error: "Plano inválido.",
+  // 1. Verifica o JWT do Supabase (assinatura, emissor, validade).
+  const usuario = await verificarTokenSupabase(supabaseToken.trim());
+  if (!usuario) {
+    return res.status(401).json({
+      error: "Sessão inválida ou expirada. Entre novamente no site.",
     });
   }
 
-  const token = emitirTokenSessao(email.trim().toLowerCase(), plano);
+  // 2. Lê o plano no banco (tabela assinaturas). Sem registro ou
+  // sem leitura, o plano é "gratuito" — seguro por padrão.
+  const { plano, leituraOk } = await buscarPlanoSupabase(
+    usuario.userId,
+    supabaseToken.trim()
+  );
+
+  const token = emitirTokenSessao(usuario.email, plano, usuario.userId);
   if (!token) {
     return res.status(500).json({
       error: "Sessão indisponível no servidor no momento.",
@@ -64,6 +72,8 @@ export default async function handler(req, res) {
   return res.status(200).json({
     token,
     plano,
+    email: usuario.email,
+    planoVerificadoNoBanco: leituraOk,
     expiraEmDias: 30,
   });
 }

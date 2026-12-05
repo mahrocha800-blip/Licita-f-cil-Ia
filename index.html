@@ -198,7 +198,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     <section class="painel" id="conta">
       <h2>👤 Minha conta</h2>
       <p>Cadastre-se ou entre para acompanhar seu plano. Todo cadastro novo começa no plano <strong>Gratuito</strong>.</p>
-      <p style="font-size:13px;color:#64748b">⚠️ Nesta versão, a conta fica salva <strong>neste navegador</strong> (cadastro e login locais). O servidor emite um token de sessão e aplica os limites de plano e por visitante nas APIs, mas a autenticação real no servidor (com senha verificada e plano pago) ainda não existe — ela será implementada antes de ativar os pagamentos (Supabase). Se trocar de aparelho ou limpar os dados do navegador, a conta local se perde.</p>
+      <p style="font-size:13px;color:#64748b">🔒 Sua conta é verificada no servidor (Supabase): o e-mail e a senha são conferidos de verdade, e o seu plano é lido do banco de dados — não dá mais para forjar o plano Pro pelo navegador. Depois de criar a conta, confirme o e-mail que enviamos para você e depois use Entrar. Se trocar de aparelho, é só entrar com o mesmo e-mail e senha.</p>
       <div id="area-logada" style="display:none"></div>
       <div id="area-auth">
         <div class="abas-conta">
@@ -287,31 +287,71 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
   }
 
   // ============================================================
-  // CONTA E PLANOS — AUTENTICAÇÃO LOCAL (navegador) nesta etapa.
-  // Não há backend de autenticação nem cobrança real aqui.
-  // A conta (nome, e-mail e hash da senha) e o plano ficam
-  // salvos no localStorage deste navegador. O servidor emite um
-  // token de sessão assinado (/api/sessao) e aplica os limites
-  // de plano e por visitante nas APIs — mas o plano dentro do
-  // token ainda é declarado pelo navegador. Antes de ativar
-  // pagamentos, a autenticação deve migrar para o servidor
-  // (ex.: Supabase, já citado no README), com o plano pago
-  // verificado no banco. Auditoria final deve verificar isso.
+  // CONTA E PLANOS — LOGIN REAL COM SUPABASE AUTH (desde 2026-12-05).
+  // O cadastro/login usa o Supabase (e-mail/senha verificados no
+  // servidor). O plano é lido do banco (tabela assinaturas) pelo
+  // servidor em /api/sessao — o navegador NÃO declara mais o
+  // plano. A chave anon do Supabase é pública por projeto (vai
+  // no frontend de qualquer jeito) e só permite o que o RLS deixa.
+  // Nenhuma senha é guardada neste navegador: só o token de
+  // acesso do Supabase (localStorage) e o token de sessão do
+  // servidor. Checklist e acompanhadas continuam salvos neste
+  // navegador (são dados locais, sem conta no servidor).
   // ============================================================
+  var SUPABASE_URL = "https://ldgmirpnmsnezuepnibw.supabase.co";
+  var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxkZ21pcnBubXNuZXp1ZXBuaWJ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NjcyMDMsImV4cCI6MjExMjA0MzIwM30.8WJeYc0qMYQZ0qKQ6z8JINqEPiAqZa8jYWZSDkssIwM";
+  function supabaseHeaders(extra) {
+    var h = { "apikey": SUPABASE_ANON_KEY, "Content-Type": "application/json" };
+    if (extra) for (var k in extra) h[k] = extra[k];
+    return h;
+  }
+  function traduzirErroAuth(d) {
+    var codigo = (d && (d.error_code || d.code)) || "";
+    var msg = (d && (d.msg || d.error_description || d.message)) || "";
+    if (codigo === "email_not_confirmed" || /not confirmed/i.test(msg)) return "Você ainda não confirmou seu e-mail. Confira a caixa de entrada (e o spam) e confirme antes de entrar.";
+    if (/invalid login credentials/i.test(msg)) return "E-mail ou senha incorretos.";
+    if (codigo === "email_address_invalid") return "Informe um e-mail válido.";
+    if (/already registered/i.test(msg)) return "Já existe uma conta com esse e-mail. Use Entrar.";
+    if (/password/i.test(msg) && /6|short|length/i.test(msg)) return "A senha precisa ter pelo menos 6 caracteres.";
+    return msg || "Não foi possível continuar. Tente novamente.";
+  }
+  // ---- Sessão do Supabase (access token) ----
+  function lerSessaoSupabase() {
+    try { return JSON.parse(localStorage.getItem("licita_supabase_sessao") || "null"); }
+    catch (e) { return null; }
+  }
+  function gravarSessaoSupabase(s) {
+    localStorage.setItem("licita_supabase_sessao", JSON.stringify(s));
+  }
   // ---- Token de sessão do servidor (api/_lib.js, api/sessao.js) ----
   function lerTokenSessao() { return localStorage.getItem("licita_token_sessao") || ""; }
   async function renovarTokenSessao() {
-    var u = usuarioAtual();
-    if (!u) return;
+    var s = lerSessaoSupabase();
+    if (!s || !s.access_token) return;
+    // Token do Supabase expira em ~1h: renova com o refresh token.
+    if (s.expires_at && Date.now() / 1000 > s.expires_at - 60) {
+      try {
+        var rr = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token", {
+          method: "POST",
+          headers: supabaseHeaders(),
+          body: JSON.stringify({ refresh_token: s.refresh_token })
+        });
+        if (!rr.ok) return; // sessão expirada: o usuário entra de novo
+        var nd = await rr.json();
+        s = { access_token: nd.access_token, refresh_token: nd.refresh_token, expires_at: nd.expires_at, user: nd.user };
+        gravarSessaoSupabase(s);
+      } catch (e) { return; }
+    }
     try {
       var r = await fetch("/api/sessao", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: u.email, plano: planoAtual() })
+        body: JSON.stringify({ supabaseToken: s.access_token })
       });
       if (!r.ok) return;
       var d = await r.json();
       if (d.token) localStorage.setItem("licita_token_sessao", d.token);
+      if (d.plano) localStorage.setItem("licita_plano", d.plano);
     } catch (e) {
       // Sem token, o servidor aplica os limites de visitante.
     }
@@ -332,17 +372,16 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     catch (e) { return padrao; }
   }
   function gravarJSON(chave, valor) { localStorage.setItem(chave, JSON.stringify(valor)); }
-  function lerUsuarios() { return lerJSON("licita_usuarios", {}); }
-  function lerSessao() { return localStorage.getItem("licita_sessao") || ""; }
   function usuarioAtual() {
-    var email = lerSessao();
-    if (!email) return null;
-    var u = lerUsuarios()[email.toLowerCase()];
-    return u || null;
+    var s = lerSessaoSupabase();
+    if (!s || !s.user) return null;
+    var meta = s.user.user_metadata || {};
+    return { email: s.user.email, nome: meta.nome || "", id: s.user.id };
   }
   function planoAtual() {
-    var u = usuarioAtual();
-    return (u && PLANOS[u.plano]) ? u.plano : "gratuito";
+    // Plano informado pelo SERVIDOR (/api/sessao lê do banco).
+    var p = localStorage.getItem("licita_plano") || "gratuito";
+    return PLANOS[p] ? p : "gratuito";
   }
   function pode(recurso) {
     var p = PLANOS[planoAtual()];
@@ -351,14 +390,17 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     if (recurso === "acompanhar") return p.acompanhar;
     return false;
   }
-  async function hashSenha(senha) {
+  // Registra o plano Gratuito do usuário novo na tabela
+  // assinaturas. Se o RLS não deixar inserir, não trava o
+  // cadastro: o servidor usa "gratuito" como padrão.
+  async function registrarAssinaturaGratuita(userId, accessToken) {
     try {
-      var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("licita-facil:" + senha));
-      return Array.from(new Uint8Array(buf)).map(function(b) { return b.toString(16).padStart(2, "0"); }).join("");
-    } catch (e) {
-      var h = 0; for (var i = 0; i < senha.length; i++) { h = ((h << 5) - h + senha.charCodeAt(i)) | 0; }
-      return "simples-" + h;
-    }
+      await fetch(SUPABASE_URL + "/rest/v1/assinaturas", {
+        method: "POST",
+        headers: supabaseHeaders({ "Authorization": "Bearer " + accessToken, "Prefer": "return=minimal" }),
+        body: JSON.stringify({ user_id: userId, plano: "gratuito" })
+      });
+    } catch (e) {}
   }
   function pedirUpgrade(plano) {
     var p = PLANOS[plano];
@@ -381,8 +423,9 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
         (plano === "gratuito" ? "<button type='button' onclick=\"pedirUpgrade('pro')\">Fazer upgrade</button>" : "") +
         " <button type='button' class='secundario' id='btn-sair'>Sair</button>";
       document.getElementById("btn-sair").addEventListener("click", function() {
-        localStorage.removeItem("licita_sessao");
+        localStorage.removeItem("licita_supabase_sessao");
         localStorage.removeItem("licita_token_sessao");
+        localStorage.removeItem("licita_plano");
         renderConta(); renderAcompanhadas(); atualizarContadorChat();
       });
       renovarTokenSessao();
@@ -445,29 +488,52 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     var senha = document.getElementById("cad-senha").value;
     if (nome.length < 2) { msgConta.textContent = "Informe seu nome."; return; }
     if (senha.length < 6) { msgConta.textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
-    var usuarios = lerUsuarios();
-    if (usuarios[email]) { msgConta.textContent = "Já existe uma conta com esse e-mail neste navegador. Use Entrar."; return; }
-    usuarios[email] = { nome: nome, email: email, hash: await hashSenha(senha), plano: "gratuito", criadoEm: new Date().toISOString() };
-    gravarJSON("licita_usuarios", usuarios);
-    localStorage.setItem("licita_sessao", email);
-    msgConta.textContent = "";
-    renderConta(); renderAcompanhadas();
-    renovarTokenSessao();
-    alert("Conta criada! Você começou no plano Gratuito.");
+    msgConta.textContent = "Criando sua conta...";
+    try {
+      var r = await fetch(SUPABASE_URL + "/auth/v1/signup", {
+        method: "POST",
+        headers: supabaseHeaders(),
+        body: JSON.stringify({ email: email, password: senha, data: { nome: nome } })
+      });
+      var d = await r.json();
+      if (!r.ok) { msgConta.textContent = traduzirErroAuth(d); return; }
+      if (d.access_token) {
+        // Login imediato (confirmação de e-mail desligada ou já feita).
+        gravarSessaoSupabase({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at, user: d.user });
+        await registrarAssinaturaGratuita(d.user.id, d.access_token);
+        msgConta.textContent = "";
+        renderConta(); renderAcompanhadas();
+        await renovarTokenSessao();
+        alert("Conta criada! Você começou no plano Gratuito.");
+      } else {
+        // Confirmação por e-mail ativada: o usuário confirma e entra.
+        msgConta.textContent = "Conta criada! Enviamos um e-mail de confirmação para " + email + ". Confirme o e-mail e depois use Entrar.";
+        abaLogin.click();
+      }
+    } catch (err) {
+      msgConta.textContent = "Erro de conexão. Verifique a internet e tente novamente.";
+    }
   });
   document.getElementById("form-login").addEventListener("submit", async function(e) {
     e.preventDefault();
     var email = document.getElementById("login-email").value.trim().toLowerCase();
     var senha = document.getElementById("login-senha").value;
-    var u = lerUsuarios()[email];
-    if (!u || (await hashSenha(senha)) !== u.hash) {
-      msgConta.textContent = "E-mail ou senha incorretos para a conta salva neste navegador.";
-      return;
+    msgConta.textContent = "Entrando...";
+    try {
+      var r = await fetch(SUPABASE_URL + "/auth/v1/token?grant_type=password", {
+        method: "POST",
+        headers: supabaseHeaders(),
+        body: JSON.stringify({ email: email, password: senha })
+      });
+      var d = await r.json();
+      if (!r.ok) { msgConta.textContent = traduzirErroAuth(d); return; }
+      gravarSessaoSupabase({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at, user: d.user });
+      msgConta.textContent = "";
+      renderConta(); renderAcompanhadas();
+      await renovarTokenSessao();
+    } catch (err) {
+      msgConta.textContent = "Erro de conexão. Verifique a internet e tente novamente.";
     }
-    localStorage.setItem("licita_sessao", email);
-    msgConta.textContent = "";
-    renderConta(); renderAcompanhadas();
-    renovarTokenSessao();
   });
 
   // ---- Contador de perguntas do chat (plano Gratuito: 5 por dia) ----
