@@ -1,4 +1,4 @@
-// POST /api/analise — análise inteligente de edital (Gemini).
+// POST /api/analise — análise inteligente de edital (Gemini + Groq).
 //
 // Proteção no servidor (correção pós-auditoria final, 2026-12-05):
 // - Função do plano Pro/Premium: exige token de sessão válido
@@ -7,15 +7,18 @@
 //   funciona mais. O site mostra o aviso de upgrade.
 // - Freio de rajada: 10 análises/hora por IP.
 // - Quota diária: 20 análises/dia por conta (ou por IP).
-// - Retry com backoff na chamada à Gemini (502/503/429 ou
-//   falha de rede, até 3 tentativas).
+// - Retry com backoff na chamada à IA (502/503/504).
+//
+// IA com fallback (2026-12-05): a Gemini é tentada primeiro;
+// se a cota diária dela esgotar (429) ou ela falhar com 5xx,
+// a análise usa a Groq (plano gratuito) como reserva.
 import {
   ipDoCliente,
   sessaoDaRequisicao,
   verificarLimite,
   dataHojeSP,
   responderLimite,
-  fetchComRetry,
+  gerarTextoIA,
 } from "./_lib.js";
 
 export const maxDuration = 60;
@@ -30,9 +33,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
+  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
     return res.status(500).json({
       error: "A chave da IA não está configurada.",
     });
@@ -114,47 +115,25 @@ TEXTO DO EDITAL:
 ${texto.trim()}`;
 
   try {
-    const resposta = await fetchComRetry(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: "Você é o Licita Fácil IA, assistente especializado em licitações públicas brasileiras. Analise apenas o texto fornecido pelo usuário. Não invente leis, prazos, valores ou editais. Diferencie o que está no texto do que não foi informado.",
-            }],
-          },
-          contents: [{
-            role: "user",
-            parts: [{ text: prompt }],
-          }],
-        }),
-      },
-      { tentativas: 3, atrasoInicialMs: 1000, timeoutMs: 20000 }
-    );
+    const resultado = await gerarTextoIA({
+      instrucaoSistema:
+        "Você é o Licita Fácil IA, assistente especializado em licitações públicas brasileiras. Analise apenas o texto fornecido pelo usuário. Não invente leis, prazos, valores ou editais. Diferencie o que está no texto do que não foi informado.",
+      promptUsuario: prompt,
+    });
 
-    const dados = await resposta.json();
-
-    if (!resposta.ok) {
+    if (!resultado.texto) {
+      if (resultado.cotaEsgotada) {
+        return res.status(502).json({
+          error:
+            "O limite diário da inteligência artificial foi atingido. Tente novamente mais tarde — a cota renova todos os dias.",
+        });
+      }
       return res.status(502).json({
         error: "Não foi possível analisar o edital agora.",
       });
     }
 
-    const analise =
-      dados.candidates?.[0]?.content?.parts
-        ?.map((parte) => parte.text || "")
-        .join("\n");
-
-    if (!analise) {
-      return res.status(502).json({
-        error: "A IA não retornou uma análise.",
-      });
-    }
+    const analise = resultado.texto;
 
     return res.status(200).json({
       analise,

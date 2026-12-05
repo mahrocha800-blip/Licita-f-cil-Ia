@@ -1,4 +1,4 @@
-// POST /api/chat — assistente de licitações (Gemini).
+// POST /api/chat — assistente de licitações (Gemini + Groq).
 //
 // Proteção no servidor (correção pós-auditoria final, 2026-12-05):
 // - Freio de rajada: 20 perguntas/hora por IP.
@@ -6,16 +6,21 @@
 //   Pro/Premium (com token de sessão válido) = 100/dia —
 //   "ilimitado" no plano, com teto de segurança contra abuso.
 //   Sem token, a quota é por IP. Com token, é por conta.
-// - Retry com backoff na chamada à Gemini (502/503/429 ou
-//   falha de rede, até 3 tentativas).
+// - Retry com backoff na chamada à IA (502/503/504).
 // - Resposta 429 educada quando o limite é atingido.
+//
+// IA com fallback (2026-12-05): a Gemini é tentada primeiro;
+// se a cota diária dela esgotar (429) ou ela falhar com 5xx,
+// o chat usa a Groq (plano gratuito) como reserva. Se as
+// duas falharem, a resposta explica que o limite diário da
+// IA foi atingido. 429 da Gemini não é repetido.
 import {
   ipDoCliente,
   sessaoDaRequisicao,
   verificarLimite,
   dataHojeSP,
   responderLimite,
-  fetchComRetry,
+  gerarTextoIA,
 } from "./_lib.js";
 
 export const maxDuration = 60;
@@ -24,6 +29,9 @@ const LIMITE_RAJADA_HORA = 20;
 const LIMITE_DIA_GRATUITO = 5;
 const LIMITE_DIA_PRO = 100;
 
+const INSTRUCAO_SISTEMA =
+  "Você é o Licita Fácil IA, assistente especializado em licitações públicas brasileiras. Oriente MEIs, microempresas e pequenos fornecedores em linguagem simples. Explique regras com cuidado, não invente leis, prazos ou editais. Diferencie orientação geral de exigências específicas de cada edital. Recomende conferir o edital e fontes oficiais.";
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -31,9 +39,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
+  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
     return res.status(500).json({
       error: "A chave da IA não está configurada.",
     });
@@ -51,7 +57,7 @@ export default async function handler(req, res) {
     });
   }
 
-  // ---- Limites no servidor (antes de gastar cota da Gemini) ----
+  // ---- Limites no servidor (antes de gastar cota da IA) ----
   const ip = ipDoCliente(req);
   const sessao = sessaoDaRequisicao(req);
   const plano = sessao ? sessao.plano : "gratuito";
@@ -90,49 +96,24 @@ export default async function handler(req, res) {
   }
 
   try {
-    const resposta = await fetchComRetry(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: "Você é o Licita Fácil IA, assistente especializado em licitações públicas brasileiras. Oriente MEIs, microempresas e pequenos fornecedores em linguagem simples. Explique regras com cuidado, não invente leis, prazos ou editais. Diferencie orientação geral de exigências específicas de cada edital. Recomende conferir o edital e fontes oficiais.",
-            }],
-          },
-          contents: [{
-            role: "user",
-            parts: [{ text: pergunta.trim() }],
-          }],
-        }),
-      },
-      { tentativas: 3, atrasoInicialMs: 1000, timeoutMs: 20000 }
-    );
+    const resultado = await gerarTextoIA({
+      instrucaoSistema: INSTRUCAO_SISTEMA,
+      promptUsuario: pergunta.trim(),
+    });
 
-    const dados = await resposta.json();
-
-    if (!resposta.ok) {
+    if (!resultado.texto) {
+      if (resultado.cotaEsgotada) {
+        return res.status(502).json({
+          error:
+            "O limite diário da inteligência artificial foi atingido. Tente novamente mais tarde — a cota renova todos os dias.",
+        });
+      }
       return res.status(502).json({
         error: "Não foi possível consultar a inteligência artificial.",
       });
     }
 
-    const texto =
-      dados.candidates?.[0]?.content?.parts
-        ?.map((parte) => parte.text || "")
-        .join("\n");
-
-    if (!texto) {
-      return res.status(502).json({
-        error: "A IA não retornou uma resposta.",
-      });
-    }
-
-    return res.status(200).json({ resposta: texto });
+    return res.status(200).json({ resposta: resultado.texto });
   } catch (erro) {
     return res.status(500).json({
       error: "Erro ao conectar com a inteligência artificial.",

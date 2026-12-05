@@ -320,3 +320,139 @@ export async function fetchComRetry(
   if (ultimaResposta) return ultimaResposta;
   throw ultimoErro || new Error("Falha de rede");
 }
+
+// ------------------------------------------------------------
+// IA com fallback: Gemini primeiro, Groq como reserva.
+// (2026-12-05 — a cota diária gratuita da Gemini esgotou e o
+// chat parou de responder. A Groq, plano gratuito, entra
+// quando a Gemini falha, para o produto não ficar sem IA.)
+//
+// REGRAS:
+// - 429 da Gemini (cota esgotada) NÃO é repetido: repetir
+//   queima cota à toa. O retry só vale para 502/503/504.
+// - A chave da Groq é lida de process.env.GROQ_API_KEY em
+//   tempo de execução (variável na Vercel). NUNCA escreva o
+//   valor de nenhuma chave no código.
+// - Modelo Groq: llama-3.3-70b-versatile (plano gratuito,
+//   endpoint OpenAI-compatível da Groq).
+// ------------------------------------------------------------
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELO = "llama-3.3-70b-versatile";
+const GEMINI_MODELO = "gemini-flash-latest";
+
+function extrairTextoGemini(dados) {
+  return (
+    dados.candidates?.[0]?.content?.parts
+      ?.map((parte) => parte.text || "")
+      .join("\n")
+      .trim() || ""
+  );
+}
+
+// Uma chamada à Gemini. Devolve { ok, texto } ou
+// { ok: false, status, cotaEsgotada }.
+async function chamarGemini(apiKey, instrucaoSistema, promptUsuario) {
+  try {
+    const resposta = await fetchComRetry(
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+        GEMINI_MODELO +
+        ":generateContent",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: instrucaoSistema }],
+          },
+          contents: [{ role: "user", parts: [{ text: promptUsuario }] }],
+        }),
+      },
+      { tentativas: 2, atrasoInicialMs: 1000, timeoutMs: 20000, statusRepetiveis: [502, 503, 504] }
+    );
+    if (!resposta.ok) {
+      return {
+        ok: false,
+        status: resposta.status,
+        cotaEsgotada: resposta.status === 429,
+      };
+    }
+    const dados = await resposta.json();
+    const texto = extrairTextoGemini(dados);
+    if (!texto) return { ok: false, status: 502, cotaEsgotada: false };
+    return { ok: true, texto };
+  } catch {
+    return { ok: false, status: 0, cotaEsgotada: false };
+  }
+}
+
+// Uma chamada à Groq (reserva). Devolve { ok, texto } ou
+// { ok: false, status, semChave }.
+async function chamarGroq(instrucaoSistema, promptUsuario) {
+  const chave = process.env.GROQ_API_KEY;
+  if (!chave) return { ok: false, semChave: true };
+  try {
+    const resposta = await fetchComRetry(
+      GROQ_URL,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + chave,
+        },
+        body: JSON.stringify({
+          model: GROQ_MODELO,
+          messages: [
+            { role: "system", content: instrucaoSistema },
+            { role: "user", content: promptUsuario },
+          ],
+          temperature: 0.3,
+          max_tokens: 2048,
+        }),
+      },
+      { tentativas: 2, atrasoInicialMs: 1000, timeoutMs: 20000, statusRepetiveis: [502, 503, 504] }
+    );
+    if (!resposta.ok) {
+      return { ok: false, status: resposta.status };
+    }
+    const dados = await resposta.json();
+    const texto = (dados.choices?.[0]?.message?.content || "").trim();
+    if (!texto) return { ok: false, status: 502 };
+    return { ok: true, texto };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+// Gera texto com a IA: tenta a Gemini primeiro; se ela falhar
+// por cota (429) ou erro do servidor (5xx), usa a Groq.
+// Devolve { texto, provedor } ou { erro, cotaEsgotada }.
+// "provedor" é "gemini" ou "groq" — quem respondeu.
+export async function gerarTextoIA({ instrucaoSistema, promptUsuario }) {
+  const chaveGemini = process.env.GEMINI_API_KEY;
+  let cotaGeminiEsgotada = false;
+
+  if (chaveGemini) {
+    const g = await chamarGemini(chaveGemini, instrucaoSistema, promptUsuario);
+    if (g.ok) return { texto: g.texto, provedor: "gemini" };
+    cotaGeminiEsgotada = !!g.cotaEsgotada;
+    // Só vale a pena tentar a reserva quando a Gemini falhou
+    // por cota ou erro do servidor — não por erro de entrada.
+    const valeFallback = g.status === 429 || g.status >= 500 || g.status === 0;
+    if (!valeFallback) {
+      return { erro: "gemini", cotaEsgotada: cotaGeminiEsgotada };
+    }
+  }
+
+  const q = await chamarGroq(instrucaoSistema, promptUsuario);
+  if (q.ok) return { texto: q.texto, provedor: "groq" };
+  if (q.semChave) {
+    return {
+      erro: "sem-chave-reserva",
+      cotaEsgotada: cotaGeminiEsgotada,
+    };
+  }
+  return { erro: "groq", cotaEsgotada: cotaGeminiEsgotada };
+}

@@ -58,7 +58,8 @@ A auditoria final encontrou 3 problemas altos: travas só no frontend (as APIs r
   - `/api/analise`: 10/hora por IP + 20/dia por conta (só Pro/Premium).
   - `/api/pncp`: 30/hora por IP.
   - `/api/sessao`: 10/hora por IP.
-- **Retry com backoff:** chamadas à Gemini (até 3 tentativas) e a cada página do PNCP (até 3 tentativas por página, com 403/429/502/503/504). Cache do PNCP em memória passou de 5 para 10 min. Mensagem clara quando o PNCP está fora após os retries.
+- **Retry com backoff:** chamadas à IA (retry só para 502/503/504 — 429 não é repetido, para não gastar cota à toa) e a cada página do PNCP (até 3 tentativas por página, com 403/429/502/503/504). Cache do PNCP em memória passou de 5 para 10 min. Mensagem clara quando o PNCP está fora após os retries.
+- **IA com fallback (2026-12-05):** a Gemini é tentada primeiro; se a cota diária dela esgotar (429) ou ela falhar com 5xx, o chat e a análise usam a **Groq** (plano gratuito, modelo `llama-3.3-70b-versatile`) como reserva, lendo `GROQ_API_KEY` da variável de ambiente na Vercel. Se as duas falharem e a causa for cota, a resposta diz que o limite diário da IA foi atingido. A cota da Gemini esgotou em 2026-12-05 e renova por volta das 05:00 (Brasília) do dia seguinte.
 - Os limites são em memória por instância do servidor (sem banco) — em picos de tráfego com várias instâncias, a quota pode ser aplicada por instância. É suficiente para proteger a cota da Gemini; a quota exata por usuário só vem com o banco de dados.
 
 ### ⚠️ O que FALTA para ativar pagamentos (não pule esta parte)
