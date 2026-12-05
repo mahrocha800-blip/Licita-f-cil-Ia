@@ -452,7 +452,8 @@ export async function gerarTextoIA({ instrucaoSistema, promptUsuario }) {
     return {
       erro: "sem-chave-reserva",
       cotaEsgotada: cotaGeminiEsgotada,
+      groqStatus: "sem-chave",
     };
   }
-  return { erro: "groq", cotaEsgotada: cotaGeminiEsgotada };
+  return { erro: "groq", cotaEsgotada: cotaGeminiEsgotada, groqStatus: q.status };
 }
