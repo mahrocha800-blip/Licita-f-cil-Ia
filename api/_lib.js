@@ -66,6 +66,25 @@ function decodificarJwtParte(parte) {
   return JSON.parse(Buffer.from(parte, "base64url").toString("utf8"));
 }
 
+// Assinaturas ES256 de JWT são R||S crus (64 bytes), mas o
+// crypto do Node espera assinatura ECDSA em formato DER.
+// Sem esta conversão, TODOS os tokens válidos são recusados
+// (bug encontrado na NEXA AI e corrigido no Licita em
+// 2026-12-05 — antes, /api/sessao devolvia 401 para qualquer
+// login válido).
+function assinaturaParaDer(assinaturaCrua) {
+  const r = assinaturaCrua.subarray(0, 32);
+  const s = assinaturaCrua.subarray(32, 64);
+  const inteiroDer = (b) => {
+    let v = Buffer.from(b);
+    while (v.length > 1 && v[0] === 0) v = v.subarray(1);
+    if (v[0] & 0x80) v = Buffer.concat([Buffer.from([0]), v]);
+    return Buffer.concat([Buffer.from([0x02, v.length]), v]);
+  };
+  const corpo = Buffer.concat([inteiroDer(r), inteiroDer(s)]);
+  return Buffer.concat([Buffer.from([0x30, corpo.length]), corpo]);
+}
+
 // Verifica um access token do Supabase Auth de verdade:
 // assinatura ES256 no JWKS do projeto, emissor, audiência e
 // validade. Devolve { userId, email } ou null.
@@ -93,7 +112,7 @@ export async function verificarTokenSupabase(accessToken) {
     if (!jwk) return null;
     const chavePublica = crypto.createPublicKey({ key: jwk, format: "jwk" });
     const entradaAssinada = partes[0] + "." + partes[1];
-    const assinatura = Buffer.from(partes[2], "base64url");
+    const assinatura = assinaturaParaDer(Buffer.from(partes[2], "base64url"));
     const ok = crypto
       .createVerify("SHA256")
       .update(entradaAssinada)
