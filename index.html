@@ -240,7 +240,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
 
     <section class="painel" id="planos">
       <h2>⭐ Planos e assinatura</h2>
-      <p><strong>A assinatura ainda não está ativa.</strong> Os planos abaixo são a prévia do que vem por aí — o pagamento será liberado em breve. Deixe seu interesse: quando a assinatura abrir, avisaremos.</p>
+      <p><strong>Teste sem cobrança:</strong> o plano Pro já pode ser ativado para testar — sem pagamento e sem pedir dados de cartão. O pagamento real ainda não está ativo e será liberado depois.</p>
       <div class="planos">
         <div class="plano" id="plano-gratuito">
           <h3>Gratuito</h3>
@@ -403,29 +403,75 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
     if (recurso === "acompanhar") return p.acompanhar;
     return false;
   }
-  // Registra o plano Gratuito do usuário novo na tabela
-  // assinaturas. Se o RLS não deixar inserir, não trava o
-  // cadastro: o servidor usa "gratuito" como padrão.
-  async function registrarAssinaturaGratuita(userId, accessToken) {
+  // Registra o plano Gratuito do usuário novo pela função segura
+  // do banco (POST /api/assinatura). O navegador NÃO insere
+  // direto na tabela assinaturas: o RLS continua bloqueando a
+  // inserção direta e só a função (SECURITY DEFINER) cria a
+  // linha, sempre do próprio usuário e só com plano Gratuito
+  // ou Pro. Se a criação falhar, não trava o cadastro: o
+  // servidor usa "gratuito" como padrão até a linha existir.
+  async function registrarAssinaturaGratuita(accessToken) {
     try {
-      await fetch(SUPABASE_URL + "/rest/v1/assinaturas", {
+      await fetch("/api/assinatura", {
         method: "POST",
-        headers: supabaseHeaders({ "Authorization": "Bearer " + accessToken, "Prefer": "return=minimal" }),
-        body: JSON.stringify({ user_id: userId, plano: "gratuito" })
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ supabaseToken: accessToken, plano: "gratuito" })
       });
     } catch (e) {}
   }
-  function pedirUpgrade(plano) {
+  // Ativa o plano Pro para teste (sem pagamento, sem cartão):
+  // chama /api/assinatura, que usa a função segura do banco.
+  // O Premium continua "em breve" — não é ativado por aqui.
+  async function pedirUpgrade(plano) {
     var p = PLANOS[plano];
-    alert("Plano " + p.nome + " (" + p.preco + "): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado e nenhum dado de cartão foi pedido." +
-      (usuarioAtual() ? "" : "\n\nCrie sua conta gratuita primeiro, na seção Minha conta."));
+    if (plano === "premium") {
+      alert("Plano " + p.nome + " (" + p.preco + "): a assinatura ainda não está ativa e será liberada em breve. Nenhum pagamento foi cobrado e nenhum dado de cartão foi pedido.");
+      return;
+    }
+    if (!usuarioAtual()) {
+      alert("Plano " + p.nome + " (" + p.preco + "): crie sua conta gratuita primeiro, na seção Minha conta.");
+      return;
+    }
+    var s = lerSessaoSupabase();
+    if (!s || !s.access_token) {
+      alert("Sua sessão expirou. Entre novamente na seção Minha conta.");
+      return;
+    }
+    // O token do Supabase dura ~1h: renova antes de usar, para a
+    // ativação não falhar com "sessão expirada" para quem está
+    // logado há mais tempo.
+    await renovarTokenSessao();
+    s = lerSessaoSupabase();
+    if (!s || !s.access_token) {
+      alert("Sua sessão expirou. Entre novamente na seção Minha conta.");
+      return;
+    }
+    try {
+      var r = await fetch("/api/assinatura", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ supabaseToken: s.access_token, plano: plano })
+      });
+      var d = await r.json().catch(function() { return {}; });
+      if (!r.ok) {
+        alert(d.error || "Não foi possível ativar o plano agora. Tente novamente.");
+        return;
+      }
+      // O plano mudou no banco: renova o token de sessão para o
+      // servidor passar a emitir o token com o plano novo.
+      await renovarTokenSessao();
+      renderConta();
+      alert("Plano " + p.nome + " ativado para teste — sem cobrança e sem pedir dados de cartão. A análise de edital está liberada.");
+    } catch (e) {
+      alert("Erro de conexão. Verifique a internet e tente novamente.");
+    }
   }
   function travaHTML(recurso, planoNecessario) {
     var p = PLANOS[planoNecessario];
     return "<div class='trava'><strong>🔒 Função do plano " + p.nome + " (" + p.preco + ").</strong><br>" +
       "O " + recurso + " está disponível a partir do plano " + p.nome + ". " +
-      "A assinatura ainda não está ativa e será liberada em breve — nenhum pagamento foi cobrado.<br>" +
-      "<button type='button' onclick=\"pedirUpgrade('" + planoNecessario + "')\">Quero o " + p.nome + " em breve</button></div>";
+      "O " + p.nome + " pode ser ativado agora para testar, sem pagamento.<br>" +
+      "<button type='button' onclick=\"pedirUpgrade('" + planoNecessario + "')\">Ativar o " + p.nome + " para testar</button></div>";
   }
   function renderConta() {
     var barra = document.getElementById("conta-barra");
@@ -445,7 +491,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       document.getElementById("area-logada").style.display = "block";
       document.getElementById("area-logada").innerHTML =
         "<p>Você está logado como <strong>" + escapar(u.email) + "</strong> no plano <strong>" + PLANOS[plano].nome + " (" + PLANOS[plano].preco + ")</strong>.</p>" +
-        (plano === "gratuito" ? "<p>Com o Gratuito você tem: chat com IA (5 perguntas por dia), busca no PNCP (10 por busca), checklist e simulador.</p><button type='button' onclick=\"pedirUpgrade('pro')\">Quero o Pro em breve</button>" : "<p>Seu plano inclui todas as funções liberadas abaixo.</p>");
+        (plano === "gratuito" ? "<p>Com o Gratuito você tem: chat com IA (5 perguntas por dia), busca no PNCP (10 por busca), checklist e simulador.</p><button type='button' onclick=\"pedirUpgrade('pro')\">Ativar o Pro para testar</button>" : "<p>Seu plano inclui todas as funções liberadas abaixo.</p>");
       document.getElementById("area-auth").style.display = "none";
     } else {
       barra.innerHTML = "Você está no plano <span class='selo-plano'>Gratuito</span> (sem login) · <a href='#conta'>Criar conta grátis</a> ou <a href='#conta'>Entrar</a>";
@@ -513,7 +559,7 @@ Pergunte sobre licitações, editais ou documentos e receba a resposta da IA.</d
       if (d.access_token) {
         // Login imediato (confirmação de e-mail desligada ou já feita).
         gravarSessaoSupabase({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at, user: d.user });
-        await registrarAssinaturaGratuita(d.user.id, d.access_token);
+        await registrarAssinaturaGratuita(d.access_token);
         msgConta.textContent = "";
         renderConta(); renderAcompanhadas();
         await renovarTokenSessao();
